@@ -101,8 +101,17 @@ ENV APP_ENV=production \
 WORKDIR /var/www/html
 
 USER root
+# Listed one per line on purpose. `/bin/sh` in this image is dash, which does not
+# expand braces: the previous `storage/framework/{cache,sessions,views}` form
+# created a single literal directory with that name and none of the three, so the
+# production image had no writable compiled-views, sessions or cache directory at
+# all. It surfaced as `view:cache` failing at build time with "View path not
+# found" — the runtime consequence would have been worse, and it is invisible in
+# development, where the real directories already exist.
 RUN install -d -o www-data -g www-data \
-        /var/www/html/storage/framework/{cache,sessions,views} \
+        /var/www/html/storage/framework/cache \
+        /var/www/html/storage/framework/sessions \
+        /var/www/html/storage/framework/views \
         /var/www/html/storage/logs \
         /var/www/html/bootstrap/cache
 USER www-data
@@ -115,7 +124,23 @@ COPY --from=assets --chown=www-data:www-data /app/public/build ./public/build
 # (package discovery) and warm the framework caches. Config is deliberately
 # NOT cached here: `config:cache` freezes env() at build time, and every
 # credential arrives at run time.
-RUN composer dump-autoload --no-dev --optimize --classmap-authoritative \
+#
+# A key is generated for this step alone, because some provider resolves the
+# encrypter during boot and every command below boots the application —
+# otherwise the build aborts at `package:discover` with "No application
+# encryption key has been specified." Two traps worth recording:
+#
+#   * `php artisan key:generate --show` cannot be used here. It boots the same
+#     application that is failing, so it dies with the very error it is meant to
+#     avoid — the key has to come from plain PHP, before any framework boots.
+#   * the key must be `export`ed, not prefixed to the first command: in
+#     `VAR=x cmd1 && cmd2` the assignment binds to cmd1 only, leaving every
+#     command after it without a key.
+#
+# Nothing bakes it: cached routes, views and events hold no secrets, and the
+# platform injects the real APP_KEY at run time.
+RUN export APP_KEY="base64:$(php -r 'echo base64_encode(random_bytes(32));')" \
+    && composer dump-autoload --no-dev --optimize --classmap-authoritative \
     && php artisan package:discover --ansi \
     && php artisan event:cache \
     && php artisan route:cache \

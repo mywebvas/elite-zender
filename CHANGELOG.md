@@ -48,6 +48,15 @@ transaction.
   uuid; on PostgreSQL it is `SQLSTATE[22P02] invalid input syntax for type uuid`.
   This is a real production defect, not a display bug: `steps.id` is a uuid column
   and the production database is PostgreSQL. It is now a conditional query.
+- **API token owners were stored as big integers.** `personal_access_tokens`
+  used `morphs('tokenable')`, a bigint owner column, while every token owner is a
+  uuid-keyed user. SQLite coerces the mismatch; PostgreSQL rejects it with
+  `SQLSTATE[22P02] invalid input syntax for type bigint`. This is the defect class
+  `docs/README.md` records as having shipped once already, and the correction was
+  still uncommitted: no local run could see it, because the working tree already
+  carried the fix while the committed revision did not. It surfaced the first time
+  CI ran the suite on PostgreSQL — eleven tests, thirteen identical error lines,
+  one cause. Now `uuidMorphs`, which matches the keys actually in use.
 - **A test wrote a placeholder into a uuid column.**
   `DuplicateProofPaymentTest` confirmed a manual transfer with
   `adminId: 'admin_test_1'`, which lands in `payments.reviewed_by`. SQLite stored

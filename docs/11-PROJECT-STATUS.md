@@ -135,8 +135,17 @@ in CI") and `docs/README.md` ("CI now migrates and rolls back against
 local runs; the last three do not.
 
 **The PostgreSQL job was wired to catch this class on 22 Dec 2026** — it now runs
-the full suite as well as the schema cycle (§9 Step 2). The dependency audit and
-the production image build are still red and untouched.
+the full suite as well as the schema cycle (§9 Step 2) — and it went green the
+same day, which is the first time any of these jobs has passed on `main`:
+
+| Run | Commit | PostgreSQL job | What it proved |
+| --- | --- | --- | --- |
+| `51152164307` | `7559d7c` | failure | The wiring works: 11 tests failed on 13 identical errors, all `personal_access_tokens.tokenable_id` receiving a uuid — a defect that **only** committed code could show, because the working tree already had the fix (§3.2, defect 7) |
+| `51153563192` | `745c998` | **success** | `migrate` → `migrate:rollback --step=100` → `migrate` → suite: 667 passed, 2 skipped. The rollback is now executed rather than claimed |
+
+`Tests (PHP 8.4)`, `Tests (PHP 8.5)` and `Static analysis` are green too. The
+**dependency audit** and the **production image build** are still red and untouched
+by this work — they need their own pass.
 
 ---
 
@@ -274,6 +283,28 @@ correctness bug in the *billing* path, hidden behind a pattern the code document
 as a feature ("the unique violation is the point of the constraint"). On SQLite the
 catch-and-continue works; on PostgreSQL the failure has already killed the
 transaction before the catch runs.
+
+**A seventh defect was found by CI, not by any local run (FIXED 22 Dec 2026).**
+The first CI run after the PostgreSQL lane was wired failed with eleven tests and
+thirteen identical error lines:
+
+```
+SQLSTATE[22P02]: invalid input syntax for type bigint: "01a29f48-2406-723b-…"
+SQL: insert into "personal_access_tokens" (… tokenable_id …) values (…, <a uuid>, App\Models\User, …)
+```
+
+`2026_09_17_084526_create_personal_access_tokens_table.php` used
+`morphs('tokenable')` — a bigint owner column — while every token owner is a
+uuid-keyed user. This is the defect class `docs/README.md` records as having
+shipped once already ("five tables used bigint keys against uuid parents — valid
+on SQLite, rejected by PostgreSQL"), and the correction was still **uncommitted**
+in the batch.
+
+The reason no local run could ever have seen it: the working tree already carried
+the fix (`uuidMorphs`), so every local PostgreSQL run passed — 818/818 — while the
+*committed* revision still had the defect. Only a run of committed code on
+PostgreSQL could expose it, which is exactly what the new lane does. Fixed in
+`745c998`; SQLite is unaffected either way (it stores a 36-character string).
 
 **One test fixture also had to change:** `tests/Feature/Billing/DuplicateProofPaymentTest.php`
 confirmed a manual transfer with `adminId: 'admin_test_1'`, a placeholder written
@@ -586,7 +617,7 @@ implementation.
 
 ## 9. What to do next, in order
 
-### Step 1 — ~~make the suite green~~ (DONE 22 Dec 2026)
+### Step 1 — ~~make the suite green~~ (DONE 22 Dec 2026, on both engines)
 
 Fix the stale assertion, `tests/Feature/Regression/BillingUxTest.php:58`, by
 either asserting the phrase and the plan name separately, or moving the `<span>`
@@ -609,7 +640,13 @@ at six. `phpunit.xml` sets `memory_limit=1G` so the plain command works everywhe
 
 What remains:
 
-1. **The rollback has still never been executed locally.** Every `migrate` and
+1. ~~The rollback has never been executed.~~ **PROVEN IN CI on 22 Dec 2026.**
+   Run `51153563192`, job *PostgreSQL 17 (schema + suite)*: `migrate` →
+   `migrate:rollback --force --step=100` → `migrate` all succeeded, then the suite
+   passed on PostgreSQL (667 passed, 2 skipped — the committed subset of tests).
+   The last unverified half of the schema is now a build result rather than a
+   claim. It has *still* not been executed locally, because every invocation here
+   was refused (below). Every `migrate` and
    `migrate:rollback` invocation in this audit was refused by the permission
    classifier as *Blind Apply*, and the one non-invasive workaround was refused too.
    The forward direction is proven through the suite; the reverse is proven only by
@@ -648,6 +685,21 @@ would be unreviewable. Natural seams, each independently shippable:
 
 Include the new tests with the feature they cover, and keep the migrations with
 their feature commit so each step is deployable.
+
+**Four of the 22 Dec fixes are uncommitted and will land inside these commits**,
+because they sit in code the batch itself introduced — they cannot be separated
+without splitting lines the batch added:
+
+| Fix | File | Lands with |
+| --- | --- | --- |
+| `is_active` filtered on a column that does not exist | `app/Http/Controllers/CampaignController.php:108` | the campaign pre-flight work (seam 7 or 1) |
+| `'-'` sentinel passed where a uuid is expected | `app/Http/Controllers/AutomationController.php:159` | the automation step-sync work (seam 7) |
+| two wrong commission column names | `app/Http/Controllers/Admin/AffiliateController.php:34-36` and `resources/views/ambassador/index.blade.php:234-236` | the affiliate/ambassador feature (seam 3) |
+| a stale assertion that cannot match styled markup | `tests/Feature/Regression/BillingUxTest.php:58` | whichever commit carries that test file (seam 4) |
+
+All four are already described in `CHANGELOG.md`, which **is** committed — so the
+fixes are documented even while their code waits for the feature commits. Do not
+revert these files to resolve a conflict without re-applying the change.
 
 ### Step 4 — update the documents this batch invalidates
 

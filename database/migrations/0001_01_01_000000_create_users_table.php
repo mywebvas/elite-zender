@@ -19,6 +19,10 @@ return new class extends Migration
             $table->rememberToken();
             $table->timestamps();
 
+            // nullOnDelete, not cascade: erasing a workspace must take the
+            // member rows' link to it, not the accounts themselves. This
+            // constraint is also why `tenants` sorts before this file — see
+            // 0000_01_01_000000_create_tenants_table.php.
             $table->foreign('tenant_id')->references('id')->on('tenants')->nullOnDelete();
         });
 

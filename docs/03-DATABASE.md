@@ -270,7 +270,7 @@ id, user_id FK, channel (in_app/email/push), event_type, enabled bool. UNIQUE `(
 
 ## 5. Migration & Seeding Conventions
 
-- Standard Laravel migrations, grouped by domain: `2026_01_01_000001_create_tenants_table.php`, then users, smtp, contacts, campaigns, tracking, bounce, billing, system.
+- Standard Laravel migrations, grouped by domain. **Order is load-bearing:** `0000_01_01_000000_create_tenants_table.php` sorts before Laravel's default `0001_01_01_*` files on purpose, because `users` declares a foreign key to `tenants` and PostgreSQL validates that constraint at creation time. Then smtp, contacts, campaigns, tracking, bounce, billing, system. Any new table that tenant-scoped tables reference must be created before them, and `php artisan migrate` must be proven on PostgreSQL 17 — SQLite resolves foreign keys lazily and will not catch a mistake here.
 - All PKs: `$table->uuid('id')->primary()`; models set key via `Str::uuid7()` in `creating` (or `HasUuids`-style trait pinned to v7).
 - Seeders: `PlanSeeder` (5 tiers), `DemoSeeder` (local only: 1 tenant, 2 users, 3 SMTP, 1k contacts, 2 campaigns).
 

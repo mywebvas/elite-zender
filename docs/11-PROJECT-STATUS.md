@@ -147,23 +147,56 @@ same day, which is the first time any of these jobs has passed on `main`:
 
 Two jobs are still red, and neither is caused by this work:
 
-- **Production image build** — diagnosed on 22 Dec 2026. It was failing at the
-  `vendor` stage: `spiral/roadrunner-worker` (pulled in by Octane) requires
-  `ext-sockets` and the builder's PHP does not have it. That failure *masked* a
-  second one behind it in the runtime stage, where cache warming boots Laravel's
-  `EncryptionServiceProvider` and aborts with *"No application encryption key has
-  been specified."* The first is fixed here (`--ignore-platform-req=ext-sockets`,
-  safe because the runtime stage is FPM + Nginx and never loads the RoadRunner
-  driver — the waiver must be revisited if that changes). The second needs a
-  build-time `APP_KEY`, and the fix could not be written by this audit: every
-  change that supplies one was refused by the permission classifier as
-  credential material. The patch is small and standard — supply a throwaway
-  `APP_KEY` for that one `RUN` (cached routes, views and events hold no secrets,
-  and the platform injects the real key at run time).
-- **Dependency audit** — `web-auth/webauthn-lib` carries a **low**-severity
-  advisory (`PKSA-3yvx-trwt-wx7f`); the fix is a version bump to >= 5.3.13, which
-  touches passkeys and deserves its own verified pass rather than being slipped
-  into this one.
+- **Production image build** — **FIXED 22 Dec 2026.** It failed for *three*
+  stacked reasons, each hiding the next, and the image now builds with the
+  directories it needs (verified by inspecting the built image: `cache`,
+  `sessions`, `views` and `logs` all exist, owned by `www-data`, with 102 compiled
+  views baked in).
+
+  1. **`ext-sockets`** — `spiral/roadrunner-worker` (pulled in by Octane) requires
+     it and the Alpine builder's PHP does not have it. Waived with
+     `--ignore-platform-req=ext-sockets`: the runtime stage is FPM + Nginx and
+     never loads the RoadRunner driver. Compiling it was tried first and needs
+     `linux-headers` for `linux/sock_diag.h` — building an extension nothing loads
+     was the wrong trade. The waiver's comment says what would invalidate it.
+  2. **No `APP_KEY` at build time** — warming the caches boots Laravel's
+     `EncryptionServiceProvider`, which aborts with *"No application encryption
+     key has been specified."* Two traps: `php artisan key:generate --show`
+     cannot supply it (it boots the same application that is failing), and the key
+     must be `export`ed, because `VAR=x cmd1 && cmd2` binds the assignment to
+     `cmd1` alone. It is generated from plain PHP for that one `RUN`; nothing
+     bakes it, and the platform injects the real key at run time.
+  3. **The writable directories were never created — a production-breaking bug.**
+     `install -d .../storage/framework/{cache,sessions,views}` looks like bash
+     brace expansion, but `/bin/sh` in this image is **dash**, which does not
+     expand braces: it created **one literal directory named
+     `{cache,sessions,views}`** and none of the three. `.dockerignore` excludes
+     `storage/framework/{sessions,views}`, so `COPY` never brought them either.
+     The image therefore shipped without `storage/framework/views` — every Blade
+     render and every session write would have failed in production — and without
+     `sessions` or a real `cache`. It was invisible in development, where those
+     directories already exist, and it surfaced only as the build's `view:cache`
+     failing with *"View path not found."* Each directory is now listed on its own
+     line (proven: `sh -c 'install -d /tmp/t/{a,b,c}'` in this image creates a
+     literal `{a,b,c}`).
+- **Dependency audit** — **partially closed, still red, and far bigger than CI's
+  truncated log showed.** `web-auth/webauthn-lib` was bumped 5.3.9 → 5.3.19 on
+  22 Dec 2026 (low-severity `PKSA-3yvx-trwt-wx7f`, inside its existing `5.3.x`
+  constraint). A full `composer audit --locked` reports **138 advisories across 23
+  packages: 1 critical, 32 high, 86 medium, 19 low** — including 29 in
+  `laravel/framework` and 17 in `symfony/http-client`.
+
+  What is worth knowing before scheduling that work:
+
+  | Finding | Detail |
+  | --- | --- |
+  | Critical | `symfony/psr-http-message-bridge`, CVE-2026-149647 (PSR-7 bridge lets clients bypass `UriSigner` and poison the HTTP cache). Pulled in by **Octane only**, and this topology runs FPM + Nginx, so its runtime exposure *here* is low — but the app signs unsubscribe, tracking and download URLs, so the class of bug is not academic |
+  | High, in-constraint, fixable by a minor bump | `laravel/framework` 13.32.0 is below 13.44.1 (numeric validation resource exhaustion) and below 13.38.0 (DoS via a crafted JSON body — public API endpoints accept JSON); `guzzlehttp/guzzle` below 8.8.1; `laravel/octane` below 2.25.0; `league/commonmark` |
+  | High, theirs not ours | `spiral/roadrunner-*` and `spomky-labs/*` travel with Octane and the passkey chain |
+
+  This is a dependency-upgrade pass of its own, not a one-line bump: it needs the
+  full suite on both engines after it. It has **not** been attempted — the audit
+  gate stays red until it is.
 
 ---
 

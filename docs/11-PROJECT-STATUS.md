@@ -142,8 +142,10 @@ same day, which is the first time any of these jobs has passed on `main`:
 | --- | --- | --- | --- |
 | `51152164307` | `7559d7c` | failure | The wiring works: 11 tests failed on 13 identical errors, all `personal_access_tokens.tokenable_id` receiving a uuid — a defect that **only** committed code could show, because the working tree already had the fix (§3.2, defect 7) |
 | `51153563192` | `745c998` | **success** | `migrate` → `migrate:rollback --step=100` → `migrate` → suite: 667 passed, 2 skipped. The rollback is now executed rather than claimed |
+| `51169203754` | `b188403` | **success** | Six of seven jobs green — including **Production image builds**, green for the first time. The dependency audit is the only red left, and it is a project of its own (§3.2, audit bullet) |
 
-`Tests (PHP 8.4)`, `Tests (PHP 8.5)` and `Static analysis` are green too.
+`Tests (PHP 8.4)`, `Tests (PHP 8.5)`, `Static analysis`, `Frontend build` and
+`Production image builds` are green too — six of seven jobs.
 
 Two jobs are still red, and neither is caused by this work:
 

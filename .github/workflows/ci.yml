@@ -124,6 +124,11 @@ jobs:
           extensions: mbstring, intl, bcmath, pdo_sqlite, redis
           coverage: none
           tools: composer:v2
+          # The suite grows into the 256 MB default late in a run and dies with a
+          # fatal in whichever test happens to be executing. Known debt, recorded
+          # in docs/11-PROJECT-STATUS.md §6.7 — raised here rather than leaving a
+          # runner that fails at random.
+          ini-values: memory_limit=1G
 
       - name: Cache Composer packages
         uses: actions/cache@v4
@@ -161,9 +166,10 @@ jobs:
   # (docs/README.md decision #4). SQLite's loose typing hid a uuid/bigint
   # foreign-key mismatch that PostgreSQL rejects outright.
   postgres-migrations:
-    name: PostgreSQL 17 migrations
+    name: PostgreSQL 17 (schema + suite)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    needs: frontend
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:17-alpine
@@ -187,19 +193,33 @@ jobs:
           extensions: mbstring, intl, bcmath, pdo_pgsql
           coverage: none
           tools: composer:v2
+          ini-values: memory_limit=1G
 
       - name: Install dependencies
         run: composer install --prefer-dist --no-interaction --no-progress --no-scripts
+
+      - name: Download built assets
+        uses: actions/download-artifact@v4
+        with:
+          name: vite-build
+          path: public/build
 
       - name: Prepare environment
         run: |
           cp .env.example .env
           php artisan key:generate
 
-      - name: Migrate (up and back down)
+      - name: Schema cycle, then the full suite, on PostgreSQL
+        # A rollback that leaves the schema un-reappliable is only discovered on
+        # the next deploy, so the cycle ends by migrating again. The suite runs
+        # last, against the engine production uses: on 22 Dec 2026 every defect
+        # listed in docs/11-PROJECT-STATUS.md §3.2 was invisible to a green
+        # SQLite run, one of them able to roll back a settled payment.
         run: |
           php artisan migrate --force
           php artisan migrate:rollback --force --step=100
+          php artisan migrate --force
+          php -d memory_limit=1G vendor/bin/pest --ci
         env:
           DB_CONNECTION: pgsql
           DB_HOST: 127.0.0.1

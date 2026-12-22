@@ -45,6 +45,15 @@
         <env name="APP_ENV" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <!--
+            The suite grows into the 256 MB default late in a run and dies with a
+            fatal in whichever test happens to be executing, which — with
+            executionOrder="random" — presents as an unrelated flake and hides
+            every test after it. Raised rather than left as a trap that only
+            appears on a full run. The underlying accumulation is recorded in
+            docs/11-PROJECT-STATUS.md §6.7.
+        -->
+        <ini name="memory_limit" value="1G"/>
+        <!--
             Security defaults are asserted, so they must come from the code and
             not from whatever a developer happens to have in .env. `force`
             makes that true even when the variable is exported in the shell.

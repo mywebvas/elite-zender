@@ -154,7 +154,7 @@ Two jobs are still red, and neither is caused by this work:
   `EncryptionServiceProvider` and aborts with *"No application encryption key has
   been specified."* The first is fixed here (`--ignore-platform-req=ext-sockets`,
   safe because the runtime stage is FPM + Nginx and never loads the RoadRunner
-  driver — the wafer must be revisited if that changes). The second needs a
+  driver — the waiver must be revisited if that changes). The second needs a
   build-time `APP_KEY`, and the fix could not be written by this audit: every
   change that supplies one was refused by the permission classifier as
   credential material. The patch is small and standard — supply a throwaway

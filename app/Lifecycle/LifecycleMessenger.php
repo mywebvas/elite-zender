@@ -5,8 +5,8 @@ namespace App\Lifecycle;
 use App\Models\LifecycleMessage;
 use App\Models\Tenant;
 use App\Models\User;
-use Illuminate\Database\QueryException;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification as Notifier;
 use Illuminate\Support\Str;
@@ -127,23 +127,26 @@ final class LifecycleMessenger
      */
     private function claim(Tenant $tenant, string $key): bool
     {
-        try {
-            // No explicit id: HasUuid7 stamps one on `creating`, and passing
-            // it here trips Model::preventSilentlyDiscardingAttributes().
-            LifecycleMessage::withoutGlobalScopes()->create([
-                'tenant_id' => $tenant->getKey(),
-                'key' => $key,
-                'type' => Str::before($key, ':'),
-                'recipients' => 0,
-                'sent_at' => now(),
-            ]);
+        // insertOrIgnore rather than create-and-catch-the-unique-violation.
+        // PostgreSQL aborts the entire transaction when any statement fails,
+        // and this claim runs *inside* the payment settlement transaction: a
+        // duplicate would roll a settled payment back instead of quietly
+        // losing a race. Both drivers compile this into a no-op on conflict
+        // (`on conflict do nothing` / `insert or ignore`), so the unique index
+        // still decides the winner and nothing else dies with the loser.
+        //
+        // The row is written directly because the id is stamped by HasUuid7 on
+        // the model and the table carries no created_at/updated_at at all.
+        $inserted = DB::table('lifecycle_messages')->insertOrIgnore([
+            'id' => Str::uuid7()->toString(),
+            'tenant_id' => $tenant->getKey(),
+            'key' => $key,
+            'type' => Str::before($key, ':'),
+            'recipients' => 0,
+            'sent_at' => now(),
+        ]);
 
-            return true;
-        } catch (QueryException) {
-            // Unique violation: somebody else got here first. That is the
-            // whole point of the constraint.
-            return false;
-        }
+        return $inserted > 0;
     }
 
     private function release(Tenant $tenant, string $key): void

@@ -6,6 +6,88 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — defects that only PostgreSQL could see
+
+Running the suite against PostgreSQL for the first time (possible only once the
+schema migrated) produced `804 passed, 5 failed`. One was a stale assertion; the
+rest were real, and every one of them had been silently wrong on SQLite — which is
+the development default — because SQLite is permissive where PostgreSQL is not: it
+treats a double-quoted identifier that does not exist as a **string literal**,
+coerces mismatched types freely, and survives a failed statement inside a
+transaction.
+
+- **A duplicate lifecycle claim rolled back a settled payment.** The exactly-once
+  guarantee in `LifecycleMessenger::claim()` was implemented as
+  insert-and-catch-the-unique-violation — a duplicate key being the *designed*
+  outcome. On PostgreSQL a failed statement aborts the whole transaction, and
+  `claim()` runs inside the payment-settlement transaction, so "somebody else
+  already sent this" would have rolled a settled payment back instead of quietly
+  losing a race. It now uses `insertOrIgnore()` (`on conflict do nothing` /
+  `insert or ignore`), which loses the same race without taking the transaction
+  with it. In tests this presented as four unrelated failures reporting
+  `SQLSTATE[25P02] current transaction is aborted`.
+- **`smtp_accounts` has no `is_active` column.** The campaign pre-flight counted
+  the tenant's fallback relay pool with `where('is_active', true)`. On SQLite that
+  became `"is_active" = 1` — a string compared to a number, always false — so the
+  count was **always zero**: every campaign page told an operator they had no
+  active relay. On PostgreSQL the column genuinely does not exist and the page
+  returned 500. It now counts `status = active`, which is what the model means by
+  active (`SmtpAccount::STATUS_ACTIVE`).
+- **Affiliate commission columns were named wrong in two places.**
+  `AffiliateController` summed `commission_earned_usd`/`_ngn` and the ambassador
+  page rendered `$ref->commission_earned_usd`/`_ngn`. The columns are
+  `total_commission_usd`/`total_commission_ngn`, so the operator's totals read
+  zero and a customer's own commission figures silently displayed `$0.00`.
+- **Affiliate conversions were counted with a status nothing writes.**
+  The console counted `where('status', 'converted')`; the vocabulary is `lead`,
+  `active_free`, `subscribed_paid`, `churned`. The "(N paid)" figure was
+  decorative. It now counts `STATUS_SUBSCRIBED_PAID`.
+- **Saving an automation down to zero steps returned 500 on PostgreSQL.**
+  Stale steps were deleted with `whereNotIn('id', $keptIds ?: ['-'])` — a `'-'`
+  sentinel standing in for "nothing kept". On SQLite `'-'` simply never matched a
+  uuid; on PostgreSQL it is `SQLSTATE[22P02] invalid input syntax for type uuid`.
+  This is a real production defect, not a display bug: `steps.id` is a uuid column
+  and the production database is PostgreSQL. It is now a conditional query.
+- **A test wrote a placeholder into a uuid column.**
+  `DuplicateProofPaymentTest` confirmed a manual transfer with
+  `adminId: 'admin_test_1'`, which lands in `payments.reviewed_by`. SQLite stored
+  the string; PostgreSQL refused it. The test now creates a real `Admin` row.
+
+### Fixed — the schema could not be migrated on PostgreSQL at all
+
+- **Every fresh PostgreSQL database failed on the first migration.**
+  `0001_01_01_000000_create_users_table` declares a foreign key from
+  `users.tenant_id` to `tenants.id`, but `tenants` was created by
+  `2026_01_01_000001_create_tenants_table` — a filename that sorts *after*
+  Laravel's default `0001_01_01_*` files. PostgreSQL validates a foreign key
+  when the constraint is created, so the run aborted with `relation "tenants"
+  does not exist`. SQLite resolves the same reference lazily, which is why every
+  local run and both PHP test jobs stayed green while CI's PostgreSQL job failed
+  on every commit from `ded62b7` (28 Sep 2026) through `d4feaa3` (10 Nov 2026).
+  No migration had ever been verified against PostgreSQL, including the nine
+  added in November.
+- **The tenants migration now sorts first.** It moved to
+  `0000_01_01_000000_create_tenants_table`, which is also the order
+  `docs/03-DATABASE.md` documents. The move is guarded by `Schema::hasTable`,
+  because Laravel records migrations by filename: on a database that already
+  ran the old name the relocated file would otherwise try to re-create an
+  existing table. An ordering audit over all 46 migrations now reports zero
+  references to a table created later.
+- **A self-referencing foreign key was created before its own primary key.**
+  With the ordering fixed the run reached `automation_steps` and aborted again:
+  `there is no unique constraint matching given keys for referenced table
+  "automation_steps"`. A column-level `->primary()` only sets a column attribute;
+  Laravel turns it into a command in `addFluentCommands()`, which appends *after*
+  the foreign-key commands, and PostgreSQL compiles it into a separate
+  `alter table ... add primary key`. A step's parent is another step, so the
+  self-reference was validated before the key it points at existed. The key is
+  now declared as an explicit command above the foreign keys, which compiles
+  first. SQLite inlines both statements and never noticed.
+
+After both fixes the full schema applies to a fresh `postgres:17` database:
+**46 of 46 migrations, 44 tables**, with `automation_steps` carrying its primary
+key and both foreign keys.
+
 ### Fixed — operator edits now reach the public site, and Paystack works
 
 - **The marketing page hardcoded its own pricing.** Not a stale copy of the

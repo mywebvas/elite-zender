@@ -2,6 +2,7 @@
 
 use App\Billing\BillingService;
 use App\Billing\PaymentResult;
+use App\Models\Admin;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\Plan;
@@ -111,12 +112,14 @@ it('settles manual bank transfer with exactly one payment record upon confirmati
 
     expect(Payment::withoutGlobalScopes()->where('invoice_id', $invoice->id)->count())->toBe(1);
 
-    // Confirm transfer via BillingService
+    // Confirm transfer via BillingService. The reviewing operator must be a
+    // real admin row: `payments.reviewed_by` is a uuid column, and PostgreSQL
+    // rejects a placeholder string where SQLite would have accepted it.
     $confirmed = $this->billing->confirmManualPayment(
         payment: $pendingPayment,
         amount: $invoice->total,
         note: 'Verified in bank portal',
-        adminId: 'admin_test_1',
+        adminId: Admin::factory()->create()->id,
     );
 
     expect($confirmed->id)->toBe($pendingPayment->id)

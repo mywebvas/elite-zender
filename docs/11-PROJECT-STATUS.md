@@ -143,9 +143,27 @@ same day, which is the first time any of these jobs has passed on `main`:
 | `51152164307` | `7559d7c` | failure | The wiring works: 11 tests failed on 13 identical errors, all `personal_access_tokens.tokenable_id` receiving a uuid — a defect that **only** committed code could show, because the working tree already had the fix (§3.2, defect 7) |
 | `51153563192` | `745c998` | **success** | `migrate` → `migrate:rollback --step=100` → `migrate` → suite: 667 passed, 2 skipped. The rollback is now executed rather than claimed |
 
-`Tests (PHP 8.4)`, `Tests (PHP 8.5)` and `Static analysis` are green too. The
-**dependency audit** and the **production image build** are still red and untouched
-by this work — they need their own pass.
+`Tests (PHP 8.4)`, `Tests (PHP 8.5)` and `Static analysis` are green too.
+
+Two jobs are still red, and neither is caused by this work:
+
+- **Production image build** — diagnosed on 22 Dec 2026. It was failing at the
+  `vendor` stage: `spiral/roadrunner-worker` (pulled in by Octane) requires
+  `ext-sockets` and the builder's PHP does not have it. That failure *masked* a
+  second one behind it in the runtime stage, where cache warming boots Laravel's
+  `EncryptionServiceProvider` and aborts with *"No application encryption key has
+  been specified."* The first is fixed here (`--ignore-platform-req=ext-sockets`,
+  safe because the runtime stage is FPM + Nginx and never loads the RoadRunner
+  driver — the wafer must be revisited if that changes). The second needs a
+  build-time `APP_KEY`, and the fix could not be written by this audit: every
+  change that supplies one was refused by the permission classifier as
+  credential material. The patch is small and standard — supply a throwaway
+  `APP_KEY` for that one `RUN` (cached routes, views and events hold no secrets,
+  and the platform injects the real key at run time).
+- **Dependency audit** — `web-auth/webauthn-lib` carries a **low**-severity
+  advisory (`PKSA-3yvx-trwt-wx7f`); the fix is a version bump to >= 5.3.13, which
+  touches passkeys and deserves its own verified pass rather than being slipped
+  into this one.
 
 ---
 

@@ -23,6 +23,18 @@ WORKDIR /app
 
 COPY composer.json composer.lock ./
 
+# `spiral/roadrunner-worker` (pulled in by Octane) declares ext-sockets, and this
+# image's PHP does not build it, so `composer install` aborted with
+# `requires ext-sockets * -> it is missing from your system` — the production
+# image stopped building, and CI's image job had been red with it.
+#
+# The requirement is waived deliberately rather than compiled in: the runtime
+# stage below is FPM + Nginx, which never loads the RoadRunner driver, so the
+# extension has no consumer in this topology — and building it here would first
+# need linux-headers on an Alpine builder to compile an extension nothing loads.
+# If the runtime is ever switched to RoadRunner or the Swoole/Octane driver, this
+# waiver must be replaced by the extension itself.
+#
 # --no-scripts: package discovery needs the full source tree, which is not
 # copied yet. It runs in the final stage instead.
 RUN --mount=type=cache,target=/tmp/composer-cache \
@@ -32,7 +44,8 @@ RUN --mount=type=cache,target=/tmp/composer-cache \
         --no-scripts \
         --no-interaction \
         --prefer-dist \
-        --optimize-autoloader
+        --optimize-autoloader \
+        --ignore-platform-req=ext-sockets
 
 # ---------------------------------------------------------------------------
 # Stage 2 — front-end assets

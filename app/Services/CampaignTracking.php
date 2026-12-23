@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\UnsubscribeLink;
+use Illuminate\Support\Facades\URL;
 
 /**
  * Open-pixel and click-relay injection.
@@ -33,7 +34,7 @@ final class CampaignTracking
                     return $matches[0];
                 }
 
-                $trackingUrl = route('tracking.click', [
+                $trackingUrl = URL::signedRoute('tracking.click', [
                     'campaign' => $campaignId,
                     'contact' => $contactId,
                     'url' => base64_encode($originalUrl),

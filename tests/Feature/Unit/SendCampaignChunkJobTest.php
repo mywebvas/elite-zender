@@ -51,6 +51,28 @@ test('it rotates smtp accounts and sends emails', function (): void {
 
     // Check rewritten link
     $encodedUrl = base64_encode('https://google.com');
-    $clickUrl = route('tracking.click', ['campaign' => $campaign->id, 'contact' => $c1->id, 'url' => $encodedUrl]);
+    $clickUrl = Illuminate\Support\Facades\URL::signedRoute('tracking.click', ['campaign' => $campaign->id, 'contact' => $c1->id, 'url' => $encodedUrl]);
     expect($firstHtml)->toContain('href="'.$clickUrl.'"');
+});
+
+test('circuit breaker auto-pauses campaign if failure rate exceeds 8 percent after 50 attempts', function (): void {
+    Mail::fake();
+
+    $user = User::factory()->create();
+    $smtp = SmtpAccount::factory()->create(['tenant_id' => $user->tenant_id, 'from_email' => 'sender@acme.com', 'status' => 'active']);
+
+    $campaign = Campaign::factory()->create([
+        'tenant_id' => $user->tenant_id,
+        'status' => Campaign::STATUS_SENDING,
+        'sent_count' => 45,
+        'failed_count' => 5, // 5 / 50 = 10% failure rate (> 8%)
+    ]);
+    $campaign->smtpAccounts()->attach([$smtp->id]);
+
+    $contact = Contact::factory()->create(['tenant_id' => $user->tenant_id]);
+
+    $job = new SendCampaignChunkJob($campaign, [$contact->id]);
+    $job->handle(new SpinSyntaxService);
+
+    expect($campaign->fresh()->status)->toBe(Campaign::STATUS_PAUSED);
 });

@@ -32,6 +32,12 @@ class StoreCampaignRequest extends FormRequest
         if ($this->has('smtp_account_ids') && ! is_array($this->input('smtp_account_ids'))) {
             $this->merge(['smtp_account_ids' => array_filter((array) $this->input('smtp_account_ids'))]);
         }
+
+        if (empty($this->input('name')) && ! empty($this->input('subject'))) {
+            $this->merge(['name' => \Illuminate\Support\Str::limit((string) $this->input('subject'), 120, '')]);
+        } elseif (empty($this->input('name'))) {
+            $this->merge(['name' => 'Untitled Campaign']);
+        }
     }
 
     /** @return array<string, string> */

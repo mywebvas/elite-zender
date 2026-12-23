@@ -1,9 +1,11 @@
 <?php
 
 use App\Console\Commands\FinaliseCampaigns;
+use App\Jobs\DispatchCampaignJob;
 use App\Jobs\SendCampaignChunkJob;
 use App\Mail\CampaignEmail;
 use App\Models\Campaign;
+use App\Models\CampaignEvent;
 use App\Models\Contact;
 use App\Models\Plan;
 use App\Models\SmtpAccount;
@@ -139,4 +141,40 @@ it('stops the workers at the plan monthly allowance instead of billing past it',
 
     expect($campaign->fresh()->status)->toBe(Campaign::STATUS_PAUSED)
         ->and($campaign->fresh()->sent_count)->toBe(2);
+});
+
+it('skips already sent contacts when dispatching or resuming a campaign', function (): void {
+    Queue::fake();
+
+    $list = App\Models\ContactList::factory()->create(['tenant_id' => $this->user->tenant_id]);
+    $campaign = Campaign::factory()->create([
+        'tenant_id' => $this->user->tenant_id,
+        'list_id' => $list->id,
+        'status' => Campaign::STATUS_PAUSED,
+        'recipients_count' => 3,
+        'sent_count' => 1,
+    ]);
+
+    $delivered = Contact::factory()->create(['tenant_id' => $this->user->tenant_id]);
+    $pending1 = Contact::factory()->create(['tenant_id' => $this->user->tenant_id]);
+    $pending2 = Contact::factory()->create(['tenant_id' => $this->user->tenant_id]);
+
+    $list->contacts()->attach([$delivered->id, $pending1->id, $pending2->id]);
+
+    // Record delivery event for $delivered contact
+    CampaignEvent::withoutGlobalScopes()->create([
+        'tenant_id' => $this->user->tenant_id,
+        'campaign_id' => $campaign->id,
+        'contact_id' => $delivered->id,
+        'type' => CampaignEvent::TYPE_SENT,
+    ]);
+
+    (new DispatchCampaignJob($campaign))->handle();
+
+    // Verify SendCampaignChunkJob is queued only with pending1 and pending2, NOT delivered
+    Queue::assertPushed(SendCampaignChunkJob::class, function (SendCampaignChunkJob $job) use ($delivered, $pending1, $pending2): bool {
+        return ! in_array($delivered->id, $job->contactIds, true)
+            && in_array($pending1->id, $job->contactIds, true)
+            && in_array($pending2->id, $job->contactIds, true);
+    });
 });

@@ -48,17 +48,20 @@ class DispatchCampaignJob implements ShouldBeUnique, ShouldQueue
 
     public function handle(): void
     {
-        // Atomic draft → queued transition. If another worker won the race the
+        // Atomic transition to sending. If another worker won the race the
         // update affects zero rows and we bail out without sending twice.
-        $claimed = Campaign::withoutGlobalScopes()
+        $query = Campaign::withoutGlobalScopes()
             ->whereKey($this->campaign->getKey())
-            ->where('status', Campaign::STATUS_DRAFT)
-            ->update([
-                'status' => Campaign::STATUS_SENDING,
-                'started_at' => now(),
-                'sent_count' => 0,
-                'failed_count' => 0,
-            ]);
+            ->whereIn('status', [Campaign::STATUS_DRAFT, Campaign::STATUS_QUEUED, Campaign::STATUS_PAUSED]);
+
+        $updateData = ['status' => Campaign::STATUS_SENDING];
+        if ($this->campaign->started_at === null) {
+            $updateData['started_at'] = now();
+            $updateData['sent_count'] = 0;
+            $updateData['failed_count'] = 0;
+        }
+
+        $claimed = $query->update($updateData);
 
         if ($claimed === 0) {
             Log::warning('DispatchCampaignJob: campaign already claimed', [
@@ -107,6 +110,12 @@ class DispatchCampaignJob implements ShouldBeUnique, ShouldQueue
                 ->select('contact_id'));
         }
 
+        // Idempotency: skip anyone who already received this campaign (e.g. on resume)
+        $query->whereNotIn('contacts.id', CampaignEvent::withoutGlobalScopes()
+            ->where('campaign_id', $this->campaign->getKey())
+            ->where('type', CampaignEvent::TYPE_SENT)
+            ->select('contact_id'));
+
         $recipients = 0;
 
         $query->select('contacts.id')->chunkById(self::CHUNK_SIZE, function ($contacts) use (&$recipients): void {
@@ -115,14 +124,44 @@ class DispatchCampaignJob implements ShouldBeUnique, ShouldQueue
             SendCampaignChunkJob::dispatch($this->campaign, $contacts->pluck('id')->all());
         }, 'contacts.id', 'id');
 
-        Campaign::withoutGlobalScopes()
-            ->whereKey($this->campaign->getKey())
-            ->update(['recipients_count' => $recipients]);
+        if ((int) ($this->campaign->recipients_count ?? 0) === 0) {
+            Campaign::withoutGlobalScopes()
+                ->whereKey($this->campaign->getKey())
+                ->update(['recipients_count' => $recipients]);
+        }
+
+        if ($recipients > 0 && $this->campaign->tenant_id !== null) {
+            \App\Services\WebhookDispatcher::dispatch(
+                (string) $this->campaign->tenant_id,
+                \App\Models\WebhookEndpoint::EVENT_CAMPAIGN_STARTED,
+                [
+                    'campaign_id' => $this->campaign->id,
+                    'name' => $this->campaign->name,
+                    'recipients_count' => $recipients,
+                    'started_at' => now()->toIso8601String(),
+                ],
+            );
+        }
 
         if ($recipients === 0) {
             Campaign::withoutGlobalScopes()
                 ->whereKey($this->campaign->getKey())
                 ->update(['status' => Campaign::STATUS_COMPLETED, 'completed_at' => now()]);
+
+            if ($this->campaign->tenant_id !== null) {
+                \App\Services\WebhookDispatcher::dispatch(
+                    (string) $this->campaign->tenant_id,
+                    \App\Models\WebhookEndpoint::EVENT_CAMPAIGN_COMPLETED,
+                    [
+                        'campaign_id' => $this->campaign->id,
+                        'name' => $this->campaign->name,
+                        'recipients_count' => 0,
+                        'sent_count' => 0,
+                        'failed_count' => 0,
+                        'completed_at' => now()->toIso8601String(),
+                    ],
+                );
+            }
         }
     }
 

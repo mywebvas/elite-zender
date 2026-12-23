@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string|null $first_name
  * @property string|null $last_name
  * @property string $status
+ * @property int $bounce_count
  * @property array<string, mixed>|null $custom_fields
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property \Illuminate\Support\Carbon|null $updated_at
@@ -55,6 +56,7 @@ class Contact extends Model
         'first_name',
         'last_name',
         'status',
+        'bounce_count',
         'custom_fields',
     ];
 
@@ -83,6 +85,17 @@ class Contact extends Model
         return $query;
     }
 
+    /**
+     * Alias for mailable active contacts.
+     *
+     * @param  Builder<Contact>  $query
+     * @return Builder<Contact>
+     */
+    public function scopeActive(Builder $query): Builder
+    {
+        return $this->scopeMailable($query);
+    }
+
     public function fullName(): string
     {
         return trim(($this->first_name ?? '').' '.($this->last_name ?? ''));
@@ -92,6 +105,7 @@ class Contact extends Model
     protected function casts(): array
     {
         return [
+            'bounce_count' => 'integer',
             'custom_fields' => 'array',
         ];
     }

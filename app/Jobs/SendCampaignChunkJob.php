@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Mail\CampaignEmail;
 use App\Models\Campaign;
+use App\Models\CampaignEvent;
 use App\Models\Contact;
 use App\Models\SmtpAccount;
 use App\Models\SuppressionEntry;
@@ -224,6 +225,75 @@ class SendCampaignChunkJob implements ShouldQueue
         // Billable usage counts messages actually handed to a relay, never the
         // size of the list.
         app(\App\Billing\PlanGate::class)->recordEmailsSent((string) $this->campaign->tenant_id, $sent);
+
+        // Circuit breaker: If failure rate exceeds 8% after at least 50 attempts, auto-pause to preserve domain reputation.
+        $campaign = Campaign::withoutGlobalScopes()->find($this->campaign->getKey());
+        if ($campaign !== null && ($campaign->sent_count + $campaign->failed_count) >= 50) {
+            $totalAttempts = $campaign->sent_count + $campaign->failed_count;
+            $failRate = $campaign->failed_count / max($totalAttempts, 1);
+            if ($failRate > 0.08) {
+                $this->pause("Bounce/failure rate ({$campaign->failed_count}/{$totalAttempts}) exceeded 8% circuit breaker threshold");
+            }
+        }
+
+        if ($campaign !== null && $campaign->recipients_count > 0 && ($campaign->sent_count + $campaign->failed_count + $campaign->skipped_count) >= $campaign->recipients_count) {
+            if ($campaign->status === Campaign::STATUS_SENDING) {
+                $campaign->update([
+                    'status' => Campaign::STATUS_COMPLETED,
+                    'completed_at' => now(),
+                ]);
+
+                if ($campaign->tenant_id !== null) {
+                    \App\Services\WebhookDispatcher::dispatch(
+                        (string) $campaign->tenant_id,
+                        \App\Models\WebhookEndpoint::EVENT_CAMPAIGN_COMPLETED,
+                        [
+                            'campaign_id' => $campaign->id,
+                            'name' => $campaign->name,
+                            'recipients_count' => $campaign->recipients_count,
+                            'sent_count' => $campaign->sent_count,
+                            'failed_count' => $campaign->failed_count,
+                            'completed_at' => now()->toIso8601String(),
+                        ],
+                    );
+
+                    $tenant = \App\Models\Tenant::find($campaign->tenant_id);
+                    if ($tenant !== null) {
+                        try {
+                            app(\App\Services\AmbassadorService::class)->awardMilestone(
+                                $tenant,
+                                'first_campaign_completed',
+                            );
+                        } catch (Throwable) {
+                            // Non-blocking milestone attempt
+                        }
+
+                        // Auto-drain pending safe-hold downgrade if in-flight workloads are now clear
+                        try {
+                            $sub = \App\Models\Subscription::withoutGlobalScopes()->firstWhere('tenant_id', $tenant->getKey());
+                            if ($sub !== null && $sub->hasInFlightHold() && $sub->pending_plan_id !== null) {
+                                $targetPlan = \App\Models\Plan::query()->find($sub->pending_plan_id);
+                                if ($targetPlan !== null) {
+                                    $billing = app(\App\Billing\BillingService::class);
+                                    $inFlight = $billing->detectInFlightWorkload($tenant, $targetPlan);
+                                    if (! $inFlight['has_in_flight']) {
+                                        $billing->activate(
+                                            $tenant,
+                                            $targetPlan,
+                                            $sub->currency,
+                                            $sub->gateway,
+                                            interval: $sub->interval ?? 'monthly',
+                                        );
+                                    }
+                                }
+                            }
+                        } catch (Throwable) {
+                            // Non-blocking auto-drain attempt
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private function deliver(
@@ -247,9 +317,10 @@ class SendCampaignChunkJob implements ShouldQueue
             ->inject($htmlBody, (string) $this->campaign->getKey(), (string) $contact->getKey());
 
         $unsubUrl = UnsubscribeLink::for($this->campaign, $contact);
+        $postalAddress = (string) ($this->campaign->tenant?->setting('postal_address') ?? '');
 
-        $htmlBody = UnsubscribeLink::appendFooter($htmlBody, $unsubUrl);
-        $textBody = UnsubscribeLink::appendTextFooter($textBody, $unsubUrl);
+        $htmlBody = UnsubscribeLink::appendFooter($htmlBody, $unsubUrl, $postalAddress);
+        $textBody = UnsubscribeLink::appendTextFooter($textBody, $unsubUrl, $postalAddress);
 
         try {
             $mailable = (new CampaignEmail($subject, $htmlBody, $textBody, $unsubUrl))
@@ -261,6 +332,27 @@ class SendCampaignChunkJob implements ShouldQueue
             }
 
             Mail::mailer($mailerKey)->send($mailable);
+
+            if ($this->campaign->tenant_id !== null) {
+                CampaignEvent::withoutGlobalScopes()->firstOrCreate([
+                    'campaign_id' => $this->campaign->getKey(),
+                    'contact_id' => $contact->getKey(),
+                    'type' => CampaignEvent::TYPE_SENT,
+                ], [
+                    'tenant_id' => $this->campaign->tenant_id,
+                ]);
+
+                \App\Services\WebhookDispatcher::dispatch(
+                    (string) $this->campaign->tenant_id,
+                    \App\Models\WebhookEndpoint::EVENT_EMAIL_SENT,
+                    [
+                        'campaign_id' => $this->campaign->getKey(),
+                        'contact_id' => $contact->getKey(),
+                        'email' => $contact->email,
+                        'sent_at' => now()->toIso8601String(),
+                    ],
+                );
+            }
 
             return true;
         } catch (Throwable $e) {

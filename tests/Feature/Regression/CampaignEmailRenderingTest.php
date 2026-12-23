@@ -42,9 +42,32 @@ it('attaches RFC 8058 one-click unsubscribe headers', function (): void {
     $names = array_map(fn ($header) => $header->getName(), $envelope->using);
 
     expect($names)->toContain('List-Unsubscribe')
-        ->and($names)->toContain('List-Unsubscribe-Post');
+        ->and($names)->toContain('List-Unsubscribe-Post')
+        ->and($names)->toContain('Precedence')
+        ->and($names)->toContain('Auto-Submitted')
+        ->and($names)->toContain('X-Mailer');
+});
+
+it('guarantees multipart/alternative plain text fallback is auto-generated from html', function (): void {
+    $mailable = new CampaignEmail('Multipart Test', '<p>Hello <strong>World</strong>. Click <a href="https://example.com">here</a>.</p>', '');
+
+    $content = $mailable->content();
+    expect($content->text)->toBe('emails.campaign-plain')
+        ->and($content->with['plain'])->toContain('Hello World')
+        ->and($content->with['plain'])->toContain('https://example.com');
 });
 
 it('omits unsubscribe headers when no url is available', function (): void {
     expect((new CampaignEmail('Subject', '<p>Body</p>'))->envelope()->using)->toBe([]);
+});
+
+it('renders physical postal address in footer for CAN-SPAM compliance', function (): void {
+    $footer = App\Support\UnsubscribeLink::footerHtml('https://example.com/unsub', '123 Market St, Suite 500, San Francisco, CA');
+
+    expect($footer)->toContain('123 Market St, Suite 500, San Francisco, CA')
+        ->and($footer)->toContain('Unsubscribe here');
+
+    $textFooter = App\Support\UnsubscribeLink::appendTextFooter('Plain text message', 'https://example.com/unsub', '123 Market St');
+    expect($textFooter)->toContain('123 Market St')
+        ->and($textFooter)->toContain('https://example.com/unsub');
 });

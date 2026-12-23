@@ -15,11 +15,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $campaign_id
  * @property string $contact_id
  * @property string $type
+ * @property bool $is_machine_open
  * @property string|null $url
  */
 class CampaignEvent extends Model
 {
     use HasTenant, HasUuid7;
+
+    public const TYPE_SENT = 'sent';
 
     public const TYPE_OPEN = 'open';
 
@@ -33,6 +36,7 @@ class CampaignEvent extends Model
 
     /** @var list<string> */
     public const TYPES = [
+        self::TYPE_SENT,
         self::TYPE_OPEN,
         self::TYPE_CLICK,
         self::TYPE_BOUNCE,
@@ -46,10 +50,19 @@ class CampaignEvent extends Model
         'campaign_id',
         'contact_id',
         'type',
+        'is_machine_open',
         'url',
         'ip_address',
         'user_agent',
     ];
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return [
+            'is_machine_open' => 'boolean',
+        ];
+    }
 
     /** @return BelongsTo<Campaign, $this> */
     public function campaign(): BelongsTo

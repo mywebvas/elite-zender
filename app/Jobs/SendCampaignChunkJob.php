@@ -302,6 +302,21 @@ class SendCampaignChunkJob implements ShouldQueue
         SmtpAccount $smtp,
         string $mailerKey,
     ): bool {
+        // Check if email optimization is enabled
+        if (config('features.email_optimization')) {
+            $optimizedSender = app(\App\Services\EmailOptimization\OptimizedCampaignSender::class);
+
+            $result = $optimizedSender->send(
+                campaign: $this->campaign,
+                contact: $contact,
+                smtp: $smtp,
+                mailerKey: $mailerKey,
+            );
+
+            return $result['success'];
+        }
+
+        // Fall through to original implementation
         $data = \App\Support\MergeTags::forContact($contact);
 
         // Seed per recipient so the same contact always receives the same

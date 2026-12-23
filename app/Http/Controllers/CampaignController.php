@@ -10,9 +10,14 @@ use App\Models\Campaign;
 use App\Models\Contact;
 use App\Models\ContactList;
 use App\Models\SmtpAccount;
+use App\Models\Tenant;
 use App\Services\EmailHtmlRenderer;
+use App\Services\OpenRouterService;
+use App\Services\SpamScoreAnalyzer;
 use App\Services\SpinSyntaxService;
+use App\Support\EmailTemplates;
 use App\Support\MergeTags;
+use App\Tenancy\TenantContext;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -47,11 +52,16 @@ class CampaignController extends Controller
     {
         $this->authorize('create', Campaign::class);
 
-        return view('campaigns.builder', [
+        $tenant = TenantContext::tenant();
+        $planGate = app(PlanGate::class);
+
+        return view('campaigns.builder', array_merge([
             'lists' => $this->lists(),
             'smtpAccounts' => $this->activeSmtpAccounts(),
             'mergeTags' => MergeTags::available(),
-        ]);
+            'templates' => EmailTemplates::all(),
+            'templateCategories' => EmailTemplates::categories(),
+        ], $this->buildAiViewContext($tenant, null, $planGate)));
     }
 
     /** Save new campaign draft. */
@@ -77,6 +87,8 @@ class CampaignController extends Controller
         $campaign = Campaign::with(['list', 'smtpAccounts'])
             ->withCount([
                 'events as opens_count' => fn ($q) => $q->where('type', 'open'),
+                'events as human_opens_count' => fn ($q) => $q->where('type', 'open')->where('is_machine_open', false),
+                'events as machine_opens_count' => fn ($q) => $q->where('type', 'open')->where('is_machine_open', true),
                 'events as clicks_count' => fn ($q) => $q->where('type', 'click'),
             ])
             ->findOrFail($id);
@@ -87,7 +99,34 @@ class CampaignController extends Controller
         // anything, so this silently reported the contact list's row count.
         $sentCount = (int) $campaign->sent_count;
 
-        return view('campaigns.show', compact('campaign', 'sentCount'));
+        $tenant = TenantContext::tenant();
+        $list = $campaign->list;
+        $recipientCount = $list ? $list->contacts()->where('contacts.status', Contact::STATUS_ACTIVE)->count() : 0;
+        $suppressedCount = $list ? $list->contacts()->where('contacts.status', '!=', Contact::STATUS_ACTIVE)->count() : 0;
+        $activeRelaysCount = $campaign->smtpAccounts->count() > 0
+            ? $campaign->smtpAccounts->count()
+            : ($tenant ? $tenant->smtpAccounts()->where('status', SmtpAccount::STATUS_ACTIVE)->count() : 0);
+        $hasPostalAddress = filled($tenant?->setting('postal_address'));
+
+        $analyzer = app(SpamScoreAnalyzer::class);
+        $spamAnalysis = $analyzer->analyze((string) $campaign->subject, (string) ($campaign->body_html ?? $campaign->body_text ?? ''));
+
+        $recentEvents = $campaign->events()
+            ->with('contact:id,email')
+            ->latest()
+            ->limit(20)
+            ->get();
+
+        return view('campaigns.show', compact(
+            'campaign',
+            'sentCount',
+            'recipientCount',
+            'suppressedCount',
+            'activeRelaysCount',
+            'hasPostalAddress',
+            'spamAnalysis',
+            'recentEvents',
+        ));
     }
 
     /** Edit a draft campaign. */
@@ -102,12 +141,17 @@ class CampaignController extends Controller
                 ->withErrors('Only draft campaigns can be edited.');
         }
 
-        return view('campaigns.builder', [
+        $tenant = TenantContext::tenant();
+        $planGate = app(PlanGate::class);
+
+        return view('campaigns.builder', array_merge([
             'campaign' => $campaign,
             'lists' => $this->lists(),
             'smtpAccounts' => $this->activeSmtpAccounts(),
             'mergeTags' => MergeTags::available(),
-        ]);
+            'templates' => EmailTemplates::all(),
+            'templateCategories' => EmailTemplates::categories(),
+        ], $this->buildAiViewContext($tenant, $campaign->id, $planGate)));
     }
 
     /** Update a draft campaign. */
@@ -164,10 +208,15 @@ class CampaignController extends Controller
 
         $this->authorize('update', $campaign);
 
-        $tenant = \App\Tenancy\TenantContext::tenant();
+        $tenant = TenantContext::tenant();
 
         if ($tenant !== null && ($blocked = $planGate->sendBlockReason($tenant)) !== null) {
             return back()->withErrors($blocked);
+        }
+
+        if ($tenant !== null && blank($tenant->setting('postal_address'))) {
+            return redirect()->route('settings.index')
+                ->withErrors('Please configure your physical postal address in Settings > Workspace before sending to comply with CAN-SPAM regulations.');
         }
 
         if ($campaign->status !== Campaign::STATUS_DRAFT) {
@@ -181,6 +230,55 @@ class CampaignController extends Controller
         DispatchCampaignJob::dispatch($campaign);
 
         return redirect()->back()->with('success', 'Campaign has been queued for sending.');
+    }
+
+    /** Pause an active sending campaign. */
+    public function pause(string $id): RedirectResponse
+    {
+        $campaign = Campaign::findOrFail($id);
+
+        $this->authorize('pause', $campaign);
+
+        if (! in_array($campaign->status, [Campaign::STATUS_SENDING, Campaign::STATUS_QUEUED], true)) {
+            return redirect()->back()->withErrors('Only queued or sending campaigns can be paused.');
+        }
+
+        $campaign->update(['status' => Campaign::STATUS_PAUSED]);
+
+        return redirect()->back()->with('success', 'Campaign sending has been paused.');
+    }
+
+    /** Resume a paused campaign. */
+    public function resume(string $id, PlanGate $planGate): RedirectResponse
+    {
+        $campaign = Campaign::findOrFail($id);
+
+        $this->authorize('resume', $campaign);
+
+        $tenant = TenantContext::tenant();
+
+        if ($tenant !== null && ($blocked = $planGate->sendBlockReason($tenant)) !== null) {
+            return back()->withErrors($blocked);
+        }
+
+        if ($tenant !== null && blank($tenant->setting('postal_address'))) {
+            return redirect()->route('settings.index')
+                ->withErrors('Please configure your physical postal address in Settings > Workspace before sending to comply with CAN-SPAM regulations.');
+        }
+
+        if ($campaign->status !== Campaign::STATUS_PAUSED) {
+            return redirect()->back()->withErrors('Only paused campaigns can be resumed.');
+        }
+
+        if (! $campaign->list_id) {
+            return redirect()->back()->withErrors('Please assign a contact list before resuming.');
+        }
+
+        $campaign->update(['status' => Campaign::STATUS_QUEUED]);
+
+        DispatchCampaignJob::dispatch($campaign);
+
+        return redirect()->back()->with('success', 'Campaign has been resumed.');
     }
 
     /** Soft-delete a campaign. */
@@ -206,7 +304,7 @@ class CampaignController extends Controller
      * the exact same pipeline that will send the message — a preview built in
      * JavaScript is a different renderer, and therefore a lie.
      */
-    public function preview(Request $request): JsonResponse
+    public function preview(Request $request, SpamScoreAnalyzer $spamAnalyzer): JsonResponse
     {
         $this->authorize('create', Campaign::class);
 
@@ -214,23 +312,165 @@ class CampaignController extends Controller
             'editor_html' => ['nullable', 'string', 'max:1000000'],
             'subject' => ['nullable', 'string', 'max:200'],
             'preheader' => ['nullable', 'string', 'max:255'],
+            'attachments' => ['nullable', 'array'],
         ]);
 
         $spintax = app(SpinSyntaxService::class);
         $sample = MergeTags::sampleData(Contact::mailable()->first());
+        $renderedHtml = $this->renderer->renderFragment($validated['editor_html'] ?? '');
 
         return response()->json([
             'data' => [
                 'subject' => $spintax->compile($validated['subject'] ?? '', $sample),
                 'preheader' => $spintax->compile($validated['preheader'] ?? '', $sample),
-                'html' => $spintax->compile(
-                    $this->renderer->renderFragment($validated['editor_html'] ?? ''),
-                    $sample,
+                'html' => $spintax->compile($renderedHtml, $sample),
+                'text' => $spintax->compile($this->renderer->toPlainText($renderedHtml), $sample),
+                'spam_analysis' => $spamAnalyzer->analyze(
+                    subject: (string) ($validated['subject'] ?? ''),
+                    htmlBody: (string) ($validated['editor_html'] ?? ''),
+                    preheader: (string) ($validated['preheader'] ?? ''),
+                    attachments: (array) ($validated['attachments'] ?? []),
                 ),
-                'text' => $spintax->compile(
-                    $this->renderer->toPlainText($this->renderer->renderFragment($validated['editor_html'] ?? '')),
-                    $sample,
-                ),
+            ],
+        ]);
+    }
+
+    /**
+     * AI Deliverability Copilot — rewrites or optimizes campaign copy for highest deliverability.
+     */
+    public function aiOptimize(
+        Request $request,
+        PlanGate $planGate,
+        OpenRouterService $openRouter,
+        SpamScoreAnalyzer $spamAnalyzer,
+    ): JsonResponse {
+        $this->authorize('create', Campaign::class);
+
+        $tenant = TenantContext::tenant();
+        if ($tenant === null || ! $planGate->canUseAiDeliverability($tenant)) {
+            return response()->json([
+                'success' => false,
+                'entitled' => false,
+                'error' => 'AI Deliverability Copilot is available on Pro/Enterprise plans or via the Deliverability Add-on.',
+                'upgrade_url' => route('billing.index'),
+                'addon' => [
+                    'price_usd' => (int) \App\Platform\Settings::value('ai.addon.price_usd', 1900),
+                    'price_ngn' => (int) \App\Platform\Settings::value('ai.addon.price_ngn', 1500000),
+                ],
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'campaign_id' => ['nullable', 'string', 'max:50'],
+            'mode' => ['required', 'string', 'in:deliverability_scrub,ab_variants,primary_tab_transformer'],
+            'target' => ['nullable', 'string', 'in:all,subject,preheader,body'],
+            'subject' => ['nullable', 'string', 'max:500'],
+            'preheader' => ['nullable', 'string', 'max:500'],
+            'editor_html' => ['nullable', 'string', 'max:1000000'],
+            'instructions' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $campaignId = isset($validated['campaign_id']) && filled($validated['campaign_id'])
+            ? (string) $validated['campaign_id']
+            : null;
+
+        $quotaError = $planGate->checkAiQuota($tenant, $campaignId);
+        if ($quotaError !== null) {
+            return response()->json([
+                'success' => false,
+                'quota_reached' => true,
+                'error' => $quotaError,
+                'quota' => [
+                    'level' => $planGate->aiLevelFor($tenant),
+                    'monthly_limit' => $planGate->aiMonthlyLimit($tenant),
+                    'monthly_used' => $planGate->aiMonthlyUsed($tenant),
+                    'campaign_limit' => $planGate->aiCampaignLimit($tenant),
+                    'campaign_used' => $planGate->aiCampaignUsed($tenant, $campaignId),
+                ],
+                'upgrade_url' => route('billing.index'),
+            ], 429);
+        }
+
+        $mode = (string) $validated['mode'];
+        $target = (string) ($validated['target'] ?? 'all');
+        $subject = (string) ($validated['subject'] ?? '');
+        $preheader = (string) ($validated['preheader'] ?? '');
+        $editorHtml = (string) ($validated['editor_html'] ?? '');
+        $instructions = (string) ($validated['instructions'] ?? '');
+
+        // Pre-optimization analysis
+        $initialAnalysis = $spamAnalyzer->analyze(
+            subject: $subject,
+            htmlBody: $editorHtml,
+            preheader: $preheader,
+        );
+
+        $result = $openRouter->optimize(
+            subject: $subject,
+            preheader: $preheader,
+            htmlBody: $editorHtml,
+            mode: $mode,
+            target: $target,
+            tenant: $tenant,
+            customInstructions: $instructions,
+        );
+
+        if (! ($result['success'] ?? false)) {
+            return response()->json([
+                'success' => false,
+                'error' => $result['error'] ?? 'Optimization failed. Please verify AI settings or API key.',
+            ], 422);
+        }
+
+        // Post-optimization analysis
+        $optimizedSubject = (string) ($result['subject'] ?? $subject);
+        $optimizedPreheader = (string) ($result['preheader'] ?? $preheader);
+        $optimizedHtml = (string) ($result['body_html'] ?? $editorHtml);
+
+        $afterAnalysis = $spamAnalyzer->analyze(
+            subject: $optimizedSubject,
+            htmlBody: $optimizedHtml,
+            preheader: $optimizedPreheader,
+        );
+
+        $planGate->recordAiOptimization($tenant, $campaignId);
+
+        $monthlyLimit = $planGate->aiMonthlyLimit($tenant);
+        $monthlyUsed = $planGate->aiMonthlyUsed($tenant);
+        $campaignLimit = $planGate->aiCampaignLimit($tenant);
+        $campaignUsed = $planGate->aiCampaignUsed($tenant, $campaignId);
+
+        return response()->json([
+            'success' => true,
+            'mode' => $mode,
+            'model_used' => $result['model_used'] ?? null,
+            'quota' => [
+                'level' => $planGate->aiLevelFor($tenant),
+                'monthly_limit' => $monthlyLimit,
+                'monthly_used' => $monthlyUsed,
+                'monthly_remaining' => $monthlyLimit !== null ? max(0, $monthlyLimit - $monthlyUsed) : null,
+                'campaign_limit' => $campaignLimit,
+                'campaign_used' => $campaignUsed,
+                'campaign_remaining' => $campaignLimit !== null ? max(0, $campaignLimit - $campaignUsed) : null,
+                'has_byok' => $planGate->canUseByok($tenant) && filled($tenant->setting('ai.openrouter_api_key')),
+            ],
+            'original' => [
+                'subject' => $subject,
+                'preheader' => $preheader,
+                'editor_html' => $editorHtml,
+            ],
+            'optimized' => [
+                'subject' => $optimizedSubject,
+                'preheader' => $optimizedPreheader,
+                'editor_html' => $optimizedHtml,
+                'clean_text' => $result['clean_text'] ?? null,
+                'changes_made' => $result['changes_made'] ?? [],
+                'reasoning' => $result['reasoning'] ?? '',
+                'ab_variants' => $result['ab_variants'] ?? [],
+            ],
+            'scores' => [
+                'before' => $initialAnalysis,
+                'after' => $afterAnalysis,
             ],
         ]);
     }
@@ -362,5 +602,46 @@ class CampaignController extends Controller
         return SmtpAccount::where('status', SmtpAccount::STATUS_ACTIVE)
             ->orderBy('name')
             ->get(['id', 'name', 'from_email']);
+    }
+
+    /** @return array<string, mixed> */
+    private function buildAiViewContext(?Tenant $tenant, ?string $campaignId, PlanGate $planGate): array
+    {
+        $canUseAi = $tenant !== null && $planGate->canUseAiDeliverability($tenant);
+        $canUseByok = $tenant !== null && $planGate->canUseByok($tenant);
+        $hasCustomKey = $tenant !== null && filled($tenant->setting('ai.openrouter_api_key'));
+        $level = $tenant !== null ? $planGate->aiLevelFor($tenant) : 'none';
+
+        $monthlyLimit = $tenant !== null ? $planGate->aiMonthlyLimit($tenant) : null;
+        $monthlyUsed = $tenant !== null ? $planGate->aiMonthlyUsed($tenant) : 0;
+        $campaignLimit = $tenant !== null ? $planGate->aiCampaignLimit($tenant) : null;
+        $campaignUsed = ($tenant !== null && $campaignId !== null) ? $planGate->aiCampaignUsed($tenant, $campaignId) : 0;
+
+        return [
+            'canUseAi' => $canUseAi,
+            'canUseByok' => $canUseByok,
+            'hasCustomKey' => $hasCustomKey,
+            'aiLevel' => $level,
+            'aiPricing' => [
+                'usd' => (int) \App\Platform\Settings::value('ai.addon.price_usd', 1900),
+                'ngn' => (int) \App\Platform\Settings::value('ai.addon.price_ngn', 1500000),
+                'enabled' => (bool) \App\Platform\Settings::value('ai.addon.enabled', true),
+            ],
+            'byokPricing' => [
+                'usd' => (int) \App\Platform\Settings::value('ai.byok_addon.price_usd', 900),
+                'ngn' => (int) \App\Platform\Settings::value('ai.byok_addon.price_ngn', 750000),
+                'enabled' => (bool) \App\Platform\Settings::value('ai.byok_addon.enabled', true),
+            ],
+            'aiQuota' => [
+                'level' => $level,
+                'monthly_limit' => $monthlyLimit,
+                'monthly_used' => $monthlyUsed,
+                'monthly_remaining' => $monthlyLimit !== null ? max(0, $monthlyLimit - $monthlyUsed) : null,
+                'campaign_limit' => $campaignLimit,
+                'campaign_used' => $campaignUsed,
+                'campaign_remaining' => $campaignLimit !== null ? max(0, $campaignLimit - $campaignUsed) : null,
+                'has_byok' => $canUseByok && $hasCustomKey,
+            ],
+        ];
     }
 }

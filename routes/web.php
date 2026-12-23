@@ -278,3 +278,16 @@ Route::get('/sw.js', function () {
         'Service-Worker-Allowed' => '/',
     ]);
 })->name('sw');
+
+/*
+|--------------------------------------------------------------------------
+| Health Check
+|--------------------------------------------------------------------------
+|
+| Health check endpoint for load balancers and monitoring systems.
+| Checks database, Redis, cache, disk space, and memory usage.
+|
+*/
+
+Route::get('/health', \App\Http\Controllers\HealthCheckController::class)
+    ->name('health');

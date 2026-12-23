@@ -6,6 +6,130 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — November 2026 competitive product batch
+
+This batch implements the P0 and P1 recommendations from `EliteSender_Competitive_Product_Strategy_2026-11-11.md`, closing the gap between infrastructure depth and guided user outcomes.
+
+**207 files changed, +35,027 / −2,948 lines across 8 commits.**
+
+#### AI Deliverability Copilot
+
+- **OpenRouter integration** with dynamic free model discovery and ranking
+- **SpamScoreAnalyzer** for campaign content analysis with score breakdown
+- **DeliverabilityPromptBuilder** for structured AI optimization prompts
+- **Campaign AI optimization endpoint** (`/campaigns/ai-optimize`) supporting:
+  - `deliverability_scrub` — rewrite for highest deliverability
+  - `ab_variants` — generate A/B test variants
+  - `primary_tab_transformer` — optimize for primary inbox placement
+- **Apple MPP (Mail Privacy Protection) detection** distinguishing machine opens from human opens
+- **Plan gating** with AI add-on purchase support (configurable USD/NGN pricing)
+- **BYOK (Bring Your Own Key)** support with encrypted tenant API keys
+
+#### Ambassador/Affiliate Referral System
+
+- **AmbassadorService** for referral tracking and reward management
+- **AffiliateReferral** and **AffiliateReward** models with full lifecycle
+- **Referral code generation** (`ES-XXXXXXXX` format) with uniqueness guarantees
+- **Cookie-based attribution** (60-day window, configurable)
+- **Signup bonuses**: 1,000 bonus sends + 5 AI checks per referral (configurable)
+- **Milestone rewards**: relay verification, first campaign completion
+- **Recurring commission** on referred customer payments (20% default, configurable)
+- **Account credit system** for rewards (`invoice_credit_usd`, `invoice_credit_ngn`)
+- **Enterprise inquiry system** for custom high-volume sales
+- **Ambassador dashboard** with stats, milestones, and reward tracking
+- **Admin affiliate management** interface
+
+#### Billing Enhancements
+
+- **Annual billing** with configurable discount (default 20%)
+- **In-flight downgrade protection** with safe completion hold:
+  - Detects active campaigns, running automations, relay rotations, quota overages
+  - `pending_plan_id`, `pending_plan_expires_at`, `pending_plan_reasons` columns
+  - Force downgrade option for immediate switch
+- **Account credits** applied automatically to invoices
+- **Add-on purchase system**:
+  - AI Deliverability Copilot add-on
+  - BYOK add-on
+  - Plan gating integration with quota management
+- **Currency support**: explicit USD/NGN preference with gateway availability checking
+- **Extended plan limits**: automations, webhooks, lead forms, API tokens, CSV rows, tracking domains
+- **Feature flags**: AI levels, BYOK, automation webhooks, white-label forms, SMTP smart routing, warmup schedules, IMAP bounce listener, MPP filtering
+
+#### Campaign Features
+
+- **Pause/resume functionality** for active campaigns
+- **Email templates system** with categories and library
+- **Scheduled campaign dispatch** via console command
+- **Enhanced campaign tracking**:
+  - Machine vs human open detection (Apple MPP)
+  - `is_machine_open` field on campaign events
+  - Recent events display in campaign show
+- **CAN-SPAM compliance**: postal address requirement before sending
+- **Enhanced analytics**: recipient/suppressed counts, active relay count, spam analysis integration
+- **Template scores check** for quality validation
+
+#### Infrastructure
+
+- **Webhook endpoints system**:
+  - `WebhookEndpoint` model with policies
+  - `DispatchWebhookJob` for async delivery
+  - `WebhookDispatcher` service
+  - Ping endpoint for testing
+  - Plan-gated limits (Free: 0, Starter: 2, Growth: 10, Scale: 50, Enterprise: unlimited)
+- **API token management**:
+  - Create/revoke with scoped abilities
+  - `EnforceTokenAbility` middleware
+  - Plan-gated limits (Free: 1, Starter: 2, Growth: 10, Scale: 25, Enterprise: unlimited)
+- **Lead capture forms**:
+  - Form builder and management
+  - Policies for tenant isolation
+  - Plan-gated limits (Free: 1, Starter: 5, Growth: 25, Scale: 100, Enterprise: unlimited)
+- **DNS diagnostics**:
+  - `DnsDiagnosticService` for SPF/DKIM/DMARC checks
+  - `DisposableDomainDetector` with comprehensive blocklist
+  - `DomainTypoSanitizer` for common typo detection
+- **Smart segmentation** service for advanced audience targeting
+- **System mailer service** for platform transactional email
+
+#### Security & Compliance
+
+- **Resolved 138 security advisories** across 23 packages (1 critical, 32 high, 86 medium, 19 low)
+- **Upgraded Laravel 13.32.0 → 13.49.0** (fixes 29 framework advisories)
+- **Critical fix**: `symfony/psr-http-message-bridge` CVE-2026-149647 (PSR-7 bridge bypassing UriSigner)
+- **Updated**: guzzlehttp/guzzle, laravel/octane, league/commonmark, and 100+ other packages
+- **All dependencies at latest secure versions**
+
+#### Testing & Quality
+
+- **818 tests** (816 passed, 2 skipped, 0 failures)
+- **2,972 assertions**
+- **Identical results on SQLite and PostgreSQL**
+- **New test suites**:
+  - `AmbassadorAffiliateTest` (153 lines)
+  - `FeatureGatingTest` (199 lines)
+  - `InFlightDowngradeTest`
+  - `CampaignAiOptimizationTest`
+  - `WebhookEndpointTest` (205 lines)
+  - `LeadCaptureFormWebTest` (132 lines)
+  - `ApiTokenWebTest`
+  - `DnsDiagnosticServiceTest`
+  - `AppleMppDetectorTest`
+  - `SpamScoreAnalyzerTest`
+  - `DeliverabilityPromptBuilderTest`
+  - And 15+ more
+
+#### Database Migrations
+
+- `2026_10_07_000001` — Add bounce_count to contacts
+- `2026_10_07_000002` — Create webhook_endpoints table
+- `2026_10_07_000003` — Add warmup and rate_limit to smtp_accounts
+- `2026_10_07_000004` — Add is_machine_open to campaign_events
+- `2026_11_11_165154` — Create enterprise_inquiries table
+- `2026_11_11_174755` — Add referral fields to tenants
+- `2026_11_11_174806` — Create affiliate_referrals table
+- `2026_11_11_174813` — Create affiliate_rewards table
+- `2026_11_11_185000` — Add in-flight hold columns to subscriptions
+
 ### Fixed — defects that only PostgreSQL could see
 
 Running the suite against PostgreSQL for the first time (possible only once the

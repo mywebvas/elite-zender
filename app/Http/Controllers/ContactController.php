@@ -7,13 +7,14 @@ use App\Http\Requests\StoreContactRequest;
 use App\Models\Contact;
 use App\Models\ContactList;
 use App\Models\Tag;
+use App\Services\SmartSegmentService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 class ContactController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, SmartSegmentService $segmentService): View
     {
         $this->authorize('viewAny', Contact::class);
 
@@ -22,10 +23,11 @@ class ContactController extends Controller
             'tag_id' => ['nullable', 'string'],
             'search' => ['nullable', 'string', 'max:255'],
             'status' => ['nullable', 'string', 'in:'.implode(',', Contact::STATUSES)],
+            'segment' => ['nullable', 'string', 'in:'.implode(',', array_keys(SmartSegmentService::AVAILABLE_SEGMENTS))],
         ]);
 
         // Eager load tags to avoid N+1 queries when rendering the table.
-        $contacts = Contact::query()
+        $query = Contact::query()
             ->with('tags')
             ->when(filled($filters['list_id'] ?? null), fn ($q) => $q->whereHas(
                 'lists',
@@ -41,8 +43,11 @@ class ContactController extends Controller
                 $inner->where('email', 'like', $term)
                     ->orWhere('first_name', 'like', $term)
                     ->orWhere('last_name', 'like', $term);
-            }))
-            ->latest()
+            }));
+
+        $query = $segmentService->apply($query, $filters['segment'] ?? null);
+
+        $contacts = $query->latest()
             ->paginate(50)
             ->withQueryString();
 
@@ -50,6 +55,7 @@ class ContactController extends Controller
             'contacts' => $contacts,
             'lists' => ContactList::orderBy('name')->get(),
             'tags' => Tag::orderBy('name')->get(),
+            'segments' => SmartSegmentService::AVAILABLE_SEGMENTS,
             'filters' => $filters,
         ]);
     }
@@ -83,6 +89,21 @@ class ContactController extends Controller
         }
 
         $this->fireAutomationTriggers($contact, $validated);
+
+        if ($contact->tenant_id !== null) {
+            \App\Services\WebhookDispatcher::dispatch(
+                (string) $contact->tenant_id,
+                \App\Models\WebhookEndpoint::EVENT_CONTACT_CREATED,
+                [
+                    'contact_id' => $contact->getKey(),
+                    'email' => $contact->email,
+                    'first_name' => $contact->first_name,
+                    'last_name' => $contact->last_name,
+                    'source' => 'manual',
+                    'created_at' => now()->toIso8601String(),
+                ],
+            );
+        }
 
         return redirect()->back()->with('success', 'Contact added successfully.');
     }

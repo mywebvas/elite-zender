@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Lifecycle\Money;
 use App\Models\Plan;
 use Illuminate\Support\Collection;
 
@@ -53,20 +52,10 @@ final class PricingCatalogue
             ->first(fn (Plan $plan) => ! $plan->isFree() && ! $plan->isQuoteOnly());
     }
 
-    /** Copy for the primary call to action, e.g. "Start on Starter — $15/mo". */
+    /** Copy for the primary call to action, e.g. "Get Started Free" or "Start Free — No Card Needed". */
     public function headlineCta(string $currency = 'USD'): string
     {
-        $plan = $this->headline();
-
-        if ($plan === null) {
-            return 'Create your workspace';
-        }
-
-        $price = $plan->priceFor($currency);
-
-        return $price === null
-            ? sprintf('Start on %s', $plan->name)
-            : sprintf('Start on %s — %s/mo', $plan->name, Money::format($price, $currency));
+        return 'Get Started Free';
     }
 
     /**

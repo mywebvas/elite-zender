@@ -55,12 +55,15 @@ class CsvImportController extends Controller
             return redirect()->back()->with('error', 'Could not store the uploaded file. Please try again.');
         }
 
+        $maxRows = $tenant !== null ? $planGate->maxCsvImportRows($tenant) : null;
+
         ImportContactsJob::dispatch(
             importId: $importId,
             tenantId: (string) TenantContext::id(),
             storedPath: $storedPath,
             listId: $validated['list_id'] ?? null,
             userId: (string) $request->user()?->getKey(),
+            maxRows: $maxRows,
         );
 
         return redirect()->back()

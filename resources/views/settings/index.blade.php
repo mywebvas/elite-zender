@@ -99,6 +99,28 @@
                         </svg>
                         <span class="truncate">API Keys</span>
                     </button>
+
+                    <!-- Webhooks -->
+                    <button type="button" @click="setTab('webhooks')"
+                            :class="activeTab === 'webhooks' ? 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 font-semibold shadow-xs' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5'"
+                            class="group flex items-center px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl flex-shrink-0 whitespace-nowrap lg:w-full text-left transition-colors">
+                        <svg :class="activeTab === 'webhooks' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300'"
+                             class="flex-shrink-0 -ml-1 mr-2.5 h-4 w-4 sm:h-5 sm:w-5 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                        </svg>
+                        <span class="truncate">Webhooks</span>
+                    </button>
+
+                    <!-- AI Deliverability (BYOK) -->
+                    <button type="button" @click="setTab('ai')"
+                            :class="activeTab === 'ai' ? 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 font-semibold shadow-xs' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5'"
+                            class="group flex items-center px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl flex-shrink-0 whitespace-nowrap lg:w-full text-left transition-colors">
+                        <svg :class="activeTab === 'ai' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300'"
+                             class="flex-shrink-0 -ml-1 mr-2.5 h-4 w-4 sm:h-5 sm:w-5 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                        </svg>
+                        <span class="truncate">AI Deliverability (BYOK)</span>
+                    </button>
                 </nav>
             </aside>
 
@@ -166,6 +188,16 @@
                                         @endif
                                     </p>
                                     @error('country')<p class="mt-1.5 text-sm text-rose-600 dark:text-rose-400">{{ $message }}</p>@enderror
+                                </div>
+
+                                <div>
+                                    <label for="postal_address" class="input-label">Physical postal address</label>
+                                    <input type="text" id="postal_address" name="postal_address"
+                                           value="{{ old('postal_address', $tenant?->setting('postal_address')) }}"
+                                           placeholder="e.g. 100 Main Street, Suite 400, New York, NY 10001"
+                                           class="input @error('postal_address') ring-rose-400 @enderror">
+                                    <p class="mt-1.5 text-xs text-slate-500 dark:text-slate-400">Required in email footers by CAN-SPAM and international anti-spam compliance.</p>
+                                    @error('postal_address')<p class="mt-1.5 text-sm text-rose-600 dark:text-rose-400">{{ $message }}</p>@enderror
                                 </div>
 
                                 <div class="flex justify-end pt-4 border-t border-slate-100 dark:border-white/[0.06]">
@@ -536,20 +568,417 @@
                 </div>
 
                 <!-- 7. API Tab -->
-                <div x-show="activeTab === 'api'" x-cloak x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 translate-y-2" x-transition:enter-end="opacity-100 translate-y-0">
+                <div x-show="activeTab === 'api'" x-cloak x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 translate-y-2" x-transition:enter-end="opacity-100 translate-y-0"
+                     x-data="{
+                        tokens: {{ Js::from($tokens->map(fn($t) => ['id' => $t->id, 'name' => $t->name, 'last_used' => $t->last_used_at ? $t->last_used_at->diffForHumans() : 'Never', 'created_at' => $t->created_at->diffForHumans()])) }},
+                        showCreateModal: false,
+                        tokenName: '',
+                        isSubmitting: false,
+                        newlyCreatedToken: null,
+                        copied: false,
+                        createToken() {
+                            if (!this.tokenName.trim()) return;
+                            this.isSubmitting = true;
+                            fetch('{{ route('settings.api-tokens.store') }}', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'Accept': 'application/json',
+                                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                                },
+                                body: JSON.stringify({ name: this.tokenName })
+                            })
+                            .then(r => r.json())
+                            .then(data => {
+                                this.isSubmitting = false;
+                                if (data.token) {
+                                    this.newlyCreatedToken = data.token;
+                                    this.tokens.unshift(data.data);
+                                    this.tokenName = '';
+                                } else {
+                                    alert(data.message || 'Failed to create token');
+                                }
+                            })
+                            .catch(() => {
+                                this.isSubmitting = false;
+                                alert('Network error creating token');
+                            });
+                        },
+                        revokeToken(id) {
+                            if (!confirm('Are you sure you want to revoke this API token? Any integration using it will immediately lose access.')) return;
+                            fetch('/settings/api-tokens/' + id, {
+                                method: 'DELETE',
+                                headers: {
+                                    'Accept': 'application/json',
+                                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                                }
+                            })
+                            .then(r => {
+                                if (r.ok) {
+                                    this.tokens = this.tokens.filter(t => t.id !== id);
+                                } else {
+                                    alert('Failed to revoke token');
+                                }
+                            });
+                        },
+                        copyToClipboard(text) {
+                            navigator.clipboard.writeText(text);
+                            this.copied = true;
+                            setTimeout(() => this.copied = false, 2000);
+                        }
+                     }">
                     <x-card>
-                        <div class="p-6 border-b border-slate-200 dark:border-white/10 flex justify-between items-center">
+                        <div class="p-6 border-b border-slate-200 dark:border-white/10 flex flex-col sm:flex-row justify-between sm:items-center gap-4">
                             <div>
-                                <h3 class="text-lg font-semibold text-slate-900 dark:text-white">API Access & Webhooks</h3>
-                                <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Bearer tokens for programmatic contact synchronization and webhook dispatching.</p>
+                                <h3 class="text-lg font-semibold text-slate-900 dark:text-white">API Access Tokens</h3>
+                                <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Bearer tokens for programmatic contact synchronization and campaign management.</p>
+                            </div>
+                            <button type="button" @click="showCreateModal = true; newlyCreatedToken = null; tokenName = ''"
+                                    class="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 transition">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                                Generate New Token
+                            </button>
+                        </div>
+
+                        {{-- Token List --}}
+                        <div class="p-6">
+                            <template x-if="tokens.length === 0">
+                                <div class="py-12 text-center">
+                                    <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-slate-100 dark:bg-white/[0.04] text-slate-400 dark:text-slate-500 mb-3">
+                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"></path></svg>
+                                    </div>
+                                    <h4 class="text-sm font-semibold text-slate-900 dark:text-white">No active API tokens</h4>
+                                    <p class="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1 mb-4">Generate an API token to integrate EliteSender with your CMS, CRM, or custom application.</p>
+                                    <button type="button" @click="showCreateModal = true; newlyCreatedToken = null; tokenName = ''" class="btn-gradient inline-flex text-xs font-semibold px-4 py-2">
+                                        Create your first token
+                                    </button>
+                                </div>
+                            </template>
+
+                            <template x-if="tokens.length > 0">
+                                <div class="divide-y divide-slate-100 dark:divide-white/[0.04] border border-slate-200/80 dark:border-white/[0.06] rounded-2xl overflow-hidden">
+                                    <template x-for="t in tokens" :key="t.id">
+                                        <div class="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/50 dark:hover:bg-white/[0.02] transition">
+                                            <div class="min-w-0">
+                                                <div class="flex items-center gap-2">
+                                                    <span class="text-sm font-semibold text-slate-900 dark:text-white" x-text="t.name"></span>
+                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">Active</span>
+                                                </div>
+                                                <p class="text-xs text-slate-400 mt-0.5">
+                                                    Created <span x-text="t.created_at"></span> · Last used: <span x-text="t.last_used" class="font-medium text-slate-500 dark:text-slate-400"></span>
+                                                </p>
+                                            </div>
+                                            <button type="button" @click="revokeToken(t.id)"
+                                                    class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10 transition">
+                                                Revoke
+                                            </button>
+                                        </div>
+                                    </template>
+                                </div>
+                            </template>
+
+                            {{-- Developer Quickstart Helper --}}
+                            <div class="mt-8 pt-6 border-t border-slate-100 dark:border-white/[0.06]">
+                                <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Quickstart Request</h4>
+                                <div class="rounded-xl bg-slate-900 p-4 text-xs font-mono text-slate-200 overflow-x-auto">
+                                    <code>curl -H "Authorization: Bearer YOUR_TOKEN" \<br>
+                                    &nbsp;&nbsp;&nbsp;&nbsp; -H "Accept: application/json" \<br>
+                                    &nbsp;&nbsp;&nbsp;&nbsp; {{ url('/api/v1/ping') }}</code>
+                                </div>
                             </div>
                         </div>
-                        <div class="p-10 text-center">
-                            <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-slate-100 dark:bg-white/[0.04] text-slate-400 dark:text-slate-500 mb-4">
-                                <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"></path></svg>
+                    </x-card>
+
+                    {{-- Modal: Generate Token --}}
+                    <div x-show="showCreateModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+                        <div @click.away="if(!newlyCreatedToken) showCreateModal = false"
+                             class="card max-w-md w-full p-6 shadow-2xl relative">
+                            <h3 class="text-base font-bold text-slate-900 dark:text-white mb-1">
+                                <span x-show="!newlyCreatedToken">Generate API Token</span>
+                                <span x-show="newlyCreatedToken">Token Generated Successfully</span>
+                            </h3>
+                            <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                                <span x-show="!newlyCreatedToken">Give your token a descriptive name so you remember its integration purpose.</span>
+                                <span x-show="newlyCreatedToken" class="text-amber-600 dark:text-amber-400 font-medium">Make sure to copy your personal access token now. You will not be able to see it again!</span>
+                            </p>
+
+                            {{-- Form input before creation --}}
+                            <div x-show="!newlyCreatedToken" class="space-y-4">
+                                <div>
+                                    <label for="new_token_name" class="input-label">Token Name</label>
+                                    <input type="text" id="new_token_name" x-model="tokenName" @keydown.enter.prevent="createToken()"
+                                           placeholder="e.g. Zapier Lead Sync, Production Worker" class="input">
+                                </div>
+                                <div class="flex justify-end gap-2 pt-2">
+                                    <button type="button" @click="showCreateModal = false" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5">Cancel</button>
+                                    <button type="button" @click="createToken()" :disabled="!tokenName.trim() || isSubmitting"
+                                            class="btn-gradient px-4 py-2 text-xs font-semibold">
+                                        <span x-text="isSubmitting ? 'Generating...' : 'Generate Token'"></span>
+                                    </button>
+                                </div>
                             </div>
-                            <h3 class="text-sm font-semibold text-slate-900 dark:text-slate-200">REST API v1</h3>
-                            <p class="mt-1 text-sm text-slate-500 dark:text-slate-400 max-w-sm mx-auto">Access workspace endpoints with scoped tenant authorization keys.</p>
+
+                            {{-- Result after creation --}}
+                            <div x-show="newlyCreatedToken" class="space-y-4">
+                                <div class="flex items-center gap-2 p-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/10">
+                                    <code class="text-xs font-mono text-indigo-600 dark:text-indigo-400 truncate flex-1" x-text="newlyCreatedToken"></code>
+                                    <button type="button" @click="copyToClipboard(newlyCreatedToken)"
+                                            class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition shrink-0">
+                                        <span x-text="copied ? 'Copied!' : 'Copy'"></span>
+                                    </button>
+                                </div>
+                                <div class="flex justify-end pt-2">
+                                    <button type="button" @click="showCreateModal = false; newlyCreatedToken = null"
+                                            class="inline-flex px-4 py-2 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-semibold">
+                                        Done
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {{-- Outbound Webhooks Panel --}}
+                <div x-show="activeTab === 'webhooks'" x-cloak class="space-y-6" x-data="{
+                    showCreateModal: false,
+                    selectedEndpoint: null,
+                    copiedSecret: false,
+                    copySecret(secret) {
+                        navigator.clipboard.writeText(secret);
+                        this.copiedSecret = true;
+                        setTimeout(() => this.copiedSecret = false, 2000);
+                    }
+                }">
+                    <x-card>
+                        <x-slot:header>
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                <div>
+                                    <h3 class="text-base font-bold text-slate-900 dark:text-white">Outbound Webhooks</h3>
+                                    <p class="text-xs text-slate-500 dark:text-slate-400">Receive real-time signed HTTP POST notifications on campaigns, bounces, and suppressions.</p>
+                                </div>
+                                @can('create', App\Models\WebhookEndpoint::class)
+                                    <button type="button" @click="showCreateModal = true" class="btn-gradient inline-flex items-center gap-1 text-xs font-semibold px-3.5 py-2 shrink-0">
+                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                                        Add Webhook Endpoint
+                                    </button>
+                                @endcan
+                            </div>
+                        </x-slot:header>
+
+                        <div class="space-y-4">
+                            @if($webhookEndpoints->isEmpty())
+                                <div class="p-8 text-center border border-dashed border-slate-200 dark:border-white/10 rounded-2xl">
+                                    <div class="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto mb-2">
+                                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                                    </div>
+                                    <h4 class="text-xs font-bold text-slate-900 dark:text-white">No webhook endpoints configured</h4>
+                                    <p class="text-[11px] text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1 mb-4">Subscribe your external CRM, Zapier, or backend server to real-time events.</p>
+                                    @can('create', App\Models\WebhookEndpoint::class)
+                                        <button type="button" @click="showCreateModal = true" class="btn-gradient inline-flex text-xs font-semibold px-3.5 py-1.5">
+                                            Configure first endpoint
+                                        </button>
+                                    @endcan
+                                </div>
+                            @else
+                                <div class="divide-y divide-slate-100 dark:divide-white/[0.04] border border-slate-200/80 dark:border-white/[0.06] rounded-2xl overflow-hidden">
+                                    @foreach($webhookEndpoints as $ep)
+                                        <div class="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50/50 dark:hover:bg-white/[0.02] transition">
+                                            <div class="min-w-0">
+                                                <div class="flex items-center gap-2 mb-1">
+                                                    <span class="font-mono text-xs font-semibold text-slate-900 dark:text-white truncate max-w-md">{{ $ep->url }}</span>
+                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold {{ $ep->is_active ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400' }}">
+                                                        {{ $ep->is_active ? 'Active' : 'Disabled (High Failures)' }}
+                                                    </span>
+                                                </div>
+                                                <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                                    @foreach((array) $ep->events as $event)
+                                                        <span class="px-2 py-0.5 rounded-md text-[10px] font-medium bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-200/50 dark:border-indigo-500/20">
+                                                            {{ $event }}
+                                                        </span>
+                                                    @endforeach
+                                                </div>
+                                                <p class="text-[11px] text-slate-400 mt-2">
+                                                    Signing Secret: <code class="font-mono text-slate-500 dark:text-slate-300">{{ Str::mask($ep->secret, '*', 8, -4) }}</code>
+                                                    · Last called: {{ $ep->last_called_at ? $ep->last_called_at->diffForHumans() : 'Never' }}
+                                                    @if($ep->failure_count > 0)
+                                                        · <span class="text-rose-500 font-semibold">{{ $ep->failure_count }} failures</span>
+                                                    @endif
+                                                </p>
+                                            </div>
+
+                                            <div class="flex items-center gap-2 shrink-0">
+                                                <form action="{{ route('settings.webhooks.ping', $ep->id) }}" method="POST">
+                                                    @csrf
+                                                    <button type="submit" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 dark:text-indigo-400 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 transition">
+                                                        Test Ping
+                                                    </button>
+                                                </form>
+                                                <form action="{{ route('settings.webhooks.destroy', $ep->id) }}" method="POST" onsubmit="return confirm('Delete this webhook endpoint?');">
+                                                    @csrf @method('DELETE')
+                                                    <button type="submit" class="p-1.5 rounded-lg text-rose-400 hover:text-rose-600 dark:hover:text-rose-300 transition">
+                                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @endif
+
+                            {{-- Webhook Verification Spec --}}
+                            <div class="mt-8 pt-6 border-t border-slate-100 dark:border-white/[0.06]">
+                                <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Signature Verification Guide</h4>
+                                <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">
+                                    Every webhook POST request includes an <code class="font-mono text-indigo-500">X-EliteSender-Signature</code> header. Verify using HMAC SHA-256:
+                                </p>
+                                <div class="rounded-xl bg-slate-900 p-4 text-xs font-mono text-slate-200 overflow-x-auto">
+                                    <code>$expected = hash_hmac('sha256', "{$timestamp}.{$rawBody}", $endpointSecret);<br>
+                                    hash_equals($expected, $signature);</code>
+                                </div>
+                            </div>
+                        </div>
+                    </x-card>
+
+                    {{-- Modal: Add Endpoint --}}
+                    <div x-show="showCreateModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+                        <div @click.away="showCreateModal = false" class="card max-w-lg w-full p-6 shadow-2xl relative">
+                            <h3 class="text-base font-bold text-slate-900 dark:text-white mb-1">Add Webhook Endpoint</h3>
+                            <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Configure an external HTTPS URL to receive event payloads with HMAC SHA-256 signatures.</p>
+
+                            <form action="{{ route('settings.webhooks.store') }}" method="POST" class="space-y-4">
+                                @csrf
+                                <div>
+                                    <label for="webhook_url" class="input-label">Endpoint URL <span class="text-rose-500">*</span></label>
+                                    <input type="url" name="url" id="webhook_url" required placeholder="https://api.yourdomain.com/webhooks/elitesender" class="input text-xs font-mono">
+                                </div>
+
+                                <div>
+                                    <div class="flex items-center justify-between mb-2">
+                                        <label class="input-label mb-0">Subscribed Events <span class="text-rose-500">*</span></label>
+                                        <span class="text-[10px] text-slate-400">12 real-time triggers</span>
+                                    </div>
+                                    <div class="max-h-56 overflow-y-auto space-y-2 border border-slate-200/80 dark:border-white/[0.06] rounded-xl p-3 bg-slate-50/50 dark:bg-white/[0.02]">
+                                        @foreach($availableWebhookEvents as $evKey => $evLabel)
+                                            <label class="flex items-start gap-2.5 cursor-pointer hover:bg-slate-100/50 dark:hover:bg-white/[0.02] p-1.5 rounded-lg transition">
+                                                <input type="checkbox" name="events[]" value="{{ $evKey }}" checked class="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                                                <div>
+                                                    <span class="text-xs font-semibold text-slate-900 dark:text-white font-mono">{{ $evKey }}</span>
+                                                    <p class="text-[11px] text-slate-400">{{ $evLabel }}</p>
+                                                </div>
+                                            </label>
+                                        @endforeach
+                                    </div>
+                                </div>
+
+                                <div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.06]">
+                                    <button type="button" @click="showCreateModal = false" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5">Cancel</button>
+                                    <button type="submit" class="btn-gradient px-4 py-2 text-xs font-semibold">Register Endpoint</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- AI Deliverability (BYOK) Tab -->
+                <!-- 9. AI Deliverability & BYOK Tab -->
+                @php
+                    $planGate = app(\App\Billing\PlanGate::class);
+                    $canUseByok = $tenant !== null && $planGate->canUseByok($tenant);
+                    $canUseAi = $tenant !== null && $planGate->canUseAiDeliverability($tenant);
+                    $aiLevel = $tenant !== null ? $planGate->aiLevelFor($tenant) : 'none';
+                    $monthlyLimit = $tenant !== null ? $planGate->aiMonthlyLimit($tenant) : null;
+                    $monthlyUsed = $tenant !== null ? $planGate->aiMonthlyUsed($tenant) : 0;
+                    $campaignLimit = $tenant !== null ? $planGate->aiCampaignLimit($tenant) : null;
+                @endphp
+                <div x-show="activeTab === 'ai'" x-cloak class="space-y-6">
+                    <x-card>
+                        <div class="p-6 border-b border-slate-200 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-xl">✨</span>
+                                    <h2 class="text-lg leading-6 font-semibold text-slate-900 dark:text-white">AI Deliverability Copilot & BYOK</h2>
+                                    @if($canUseByok)
+                                        <x-badge variant="emerald">BYOK Unlocked</x-badge>
+                                    @else
+                                        <x-badge variant="slate">BYOK Locked</x-badge>
+                                    @endif
+                                </div>
+                                <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                                    Bring Your Own Key (BYOK) to unlock unlimited deliverability optimizations using your personal OpenRouter credentials.
+                                </p>
+                            </div>
+
+                            <div class="text-right">
+                                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                                    Tier: {{ ucfirst(str_replace('_', ' ', $aiLevel)) }}
+                                    @if($monthlyLimit !== null)
+                                        ({{ $monthlyUsed }}/{{ $monthlyLimit }} runs used)
+                                    @else
+                                        (Unlimited runs)
+                                    @endif
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="p-6">
+                            @if(! $canUseByok)
+                                <div class="mb-6 rounded-2xl bg-gradient-to-br from-[#0E3E96] via-[#12409A] to-[#0A255E] border border-blue-400/35 p-5 text-white shadow-lg relative overflow-hidden">
+                                    <div class="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full bg-blue-400/20 blur-xl"></div>
+                                    <div class="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                        <div class="flex items-start gap-3">
+                                            <span class="text-2xl">🔑</span>
+                                            <div>
+                                                <h4 class="text-sm font-bold text-white">Bring Your Own Key (BYOK)</h4>
+                                                <p class="mt-0.5 text-xs text-blue-100/90 leading-relaxed">
+                                                    Upgrade your plan or enable the BYOK add-on to run unlimited AI optimizations using your personal OpenRouter key with zero monthly caps.
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <a href="{{ route('billing.index') }}" class="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 text-[#0E3E96] px-4 py-2 text-xs font-bold shadow-md transition active:scale-[0.985] shrink-0">
+                                            Unlock Unlimited AI &rarr;
+                                        </a>
+                                    </div>
+                                </div>
+                            @endif
+
+                            <form method="POST" action="{{ route('settings.ai') }}" class="space-y-5">
+                                @csrf
+                                @method('PUT')
+
+                                <div>
+                                    <label for="openrouter_api_key" class="input-label">Workspace OpenRouter API Key</label>
+                                    <p class="text-xs text-slate-500 dark:text-slate-400 mb-2">
+                                        Enter your personal OpenRouter API key from <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" class="text-indigo-600 dark:text-indigo-400 font-semibold underline underline-offset-2">openrouter.ai/keys</a>.
+                                        When set and BYOK is active, campaign optimizations will route through your key and will not count towards your workspace monthly quota.
+                                    </p>
+                                    <input type="password" id="openrouter_api_key" name="openrouter_api_key"
+                                           value="{{ old('openrouter_api_key', $tenant?->setting('ai.openrouter_api_key')) }}"
+                                           placeholder="sk-or-v1-..."
+                                           @disabled(! $canUseByok)
+                                           class="input font-mono text-xs @if(! $canUseByok) opacity-60 cursor-not-allowed bg-slate-100 dark:bg-white/[0.04] @endif">
+                                    @if($tenant?->setting('ai.openrouter_api_key') && $canUseByok)
+                                        <p class="mt-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                                            Custom OpenRouter API key active. All composer runs bypass monthly quota limits!
+                                        </p>
+                                    @elseif($tenant?->setting('ai.openrouter_api_key') && ! $canUseByok)
+                                        <p class="mt-2 text-xs font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                                            Key is stored, but BYOK entitlement is currently inactive. Please activate BYOK in Billing.
+                                        </p>
+                                    @endif
+                                </div>
+
+                                <div class="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-white/[0.06] dark:bg-white/[0.02] text-xs text-slate-600 dark:text-slate-300 space-y-1.5">
+                                    <p class="font-semibold text-slate-900 dark:text-white">Why use OpenRouter with EliteSender?</p>
+                                    <p>• Access state-of-the-art deliverability models including free models like Gemini 2.0 Flash.</p>
+                                    <p>• Zero markup: Requests are routed directly to OpenRouter endpoints with your workspace credentials.</p>
+                                    <p>• Your API key is encrypted and strictly scoped to this workspace.</p>
+                                </div>
+
+                                <div class="flex justify-end pt-2">
+                                    <x-button type="submit" variant="primary" ::disabled="!{{ $canUseByok ? 'true' : 'false' }}">Save AI Settings</x-button>
+                                </div>
+                            </form>
                         </div>
                     </x-card>
                 </div>

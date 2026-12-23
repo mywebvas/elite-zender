@@ -97,20 +97,26 @@ class CheckImapBouncesJob implements ShouldBeUnique, ShouldQueue
         }
 
         try {
-            $ids = imap_search($connection, 'UNSEEN SUBJECT "Undelivered"') ?: [];
+            $ids = imap_search($connection, 'UNSEEN') ?: [];
             $ids = array_slice($ids, 0, self::BATCH);
 
+            $processed = 0;
             foreach ($ids as $id) {
-                $raw = (string) imap_body($connection, $id);
+                $header = @imap_headerinfo($connection, $id);
+                $subject = (string) ($header->subject ?? '');
 
-                $processor->process($this->tenantId, $raw);
+                if ($this->isBounceSubject($subject)) {
+                    $raw = (string) imap_body($connection, $id);
+                    $processor->process($this->tenantId, $raw);
+                    $processed++;
+                }
 
                 imap_setflag_full($connection, (string) $id, '\\Seen');
             }
 
             Log::info('CheckImapBouncesJob: processed bounces', [
                 'tenant_id' => $this->tenantId,
-                'count' => count($ids),
+                'count' => $processed,
             ]);
         } finally {
             imap_close($connection);
@@ -140,5 +146,14 @@ class CheckImapBouncesJob implements ShouldBeUnique, ShouldQueue
         } catch (\Illuminate\Contracts\Encryption\DecryptException) {
             return $stored;
         }
+    }
+
+    private function isBounceSubject(string $subject): bool
+    {
+        if (trim($subject) === '') {
+            return true;
+        }
+
+        return (bool) preg_match('/(?:undeliver|delivery\s+status|mail\s+delivery\s+failed|failure\s+notice|returned\s+mail|rejected|postmaster|daemon|complaint)/i', $subject);
     }
 }

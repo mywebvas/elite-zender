@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Billing\PlanGate;
 use App\Http\Requests\StoreAutomationRequest;
 use App\Models\Automation;
 use App\Models\AutomationStep;
 use App\Models\Campaign;
 use App\Models\ContactList;
+use App\Tenancy\TenantContext;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +21,7 @@ class AutomationController extends Controller
 
         return view('automations.index', [
             'automations' => Automation::withCount('steps')->latest()->paginate(20),
+            'templates' => \App\Support\AutomationTemplates::all(),
         ]);
     }
 
@@ -32,21 +35,28 @@ class AutomationController extends Controller
             'lists' => $this->lists(),
             'stepTypes' => AutomationStep::typeLabels(),
             'triggerTypes' => Automation::triggerLabels(),
+            'templates' => \App\Support\AutomationTemplates::all(),
         ]);
     }
 
-    public function store(StoreAutomationRequest $request): RedirectResponse
+    public function store(StoreAutomationRequest $request, PlanGate $planGate): RedirectResponse
     {
         $this->authorize('create', Automation::class);
 
+        $tenant = TenantContext::tenant();
         $validated = $request->validated();
+        $isActive = (bool) ($validated['is_active'] ?? false);
 
-        $automation = DB::transaction(function () use ($validated): Automation {
+        if ($tenant !== null && $isActive && ($reason = $planGate->denialReason($tenant, 'automations_max')) !== null) {
+            return back()->withInput()->withErrors(['is_active' => $reason]);
+        }
+
+        $automation = DB::transaction(function () use ($validated, $isActive): Automation {
             $automation = Automation::create([
                 'name' => $validated['name'],
                 'trigger_type' => $validated['trigger_type'],
                 'trigger_config' => $validated['trigger_config'] ?? null,
-                'is_active' => (bool) ($validated['is_active'] ?? false),
+                'is_active' => $isActive,
             ]);
 
             $this->syncSteps($automation, $validated['steps'] ?? []);
@@ -70,21 +80,29 @@ class AutomationController extends Controller
             'lists' => $this->lists(),
             'stepTypes' => AutomationStep::typeLabels(),
             'triggerTypes' => Automation::triggerLabels(),
+            'templates' => \App\Support\AutomationTemplates::all(),
         ]);
     }
 
-    public function update(StoreAutomationRequest $request, Automation $automation): RedirectResponse
+    public function update(StoreAutomationRequest $request, Automation $automation, PlanGate $planGate): RedirectResponse
     {
         $this->authorize('update', $automation);
 
+        $tenant = TenantContext::tenant();
         $validated = $request->validated();
+        $isActive = (bool) ($validated['is_active'] ?? false);
 
-        DB::transaction(function () use ($automation, $validated): void {
+        // Check plan limits only when transitioning from inactive to active
+        if ($tenant !== null && ! $automation->is_active && $isActive && ($reason = $planGate->denialReason($tenant, 'automations_max')) !== null) {
+            return back()->withInput()->withErrors(['is_active' => $reason]);
+        }
+
+        DB::transaction(function () use ($automation, $validated, $isActive): void {
             $automation->update([
                 'name' => $validated['name'],
                 'trigger_type' => $validated['trigger_type'],
                 'trigger_config' => $validated['trigger_config'] ?? null,
-                'is_active' => (bool) ($validated['is_active'] ?? false),
+                'is_active' => $isActive,
             ]);
 
             $this->syncSteps($automation, $validated['steps'] ?? []);
@@ -137,8 +155,17 @@ class AutomationController extends Controller
             $keptIds[] = $automation->steps()->create($attributes)->getKey();
         }
 
-        // Only steps the operator actually removed are deleted.
-        $automation->steps()->whereNotIn('id', $keptIds ?: ['-'])->delete();
+        // Only steps the operator actually removed are deleted. An empty keep-list
+        // means every step went — expressed as a separate query rather than as a
+        // `whereNotIn('id', ['-'])` sentinel, because `steps.id` is a uuid column
+        // and PostgreSQL rejects a non-uuid parameter outright.
+        $stale = $automation->steps();
+
+        if ($keptIds !== []) {
+            $stale->whereNotIn('id', $keptIds);
+        }
+
+        $stale->delete();
     }
 
     /** @return \Illuminate\Database\Eloquent\Collection<int, Campaign> */

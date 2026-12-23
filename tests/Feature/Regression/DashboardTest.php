@@ -97,3 +97,29 @@ it('offers a skip link on the authenticated shell', function (): void {
         ->assertSee('Skip to main content')
         ->assertSee('id="main-content"', escape: false);
 });
+
+it('calculates and renders the deliverability health score and advice', function (): void {
+    $this->get(route('dashboard'))
+        ->assertOk()
+        ->assertSee('Deliverability Health')
+        ->assertSee('Reputation')
+        ->assertSee('Excellent');
+});
+
+it('limits the recent broadcasts list to exactly 3 campaigns', function (): void {
+    for ($i = 1; $i <= 5; $i++) {
+        Campaign::factory()->create([
+            'tenant_id' => $this->user->tenant_id,
+            'name' => "Broadcast Number {$i}",
+            'created_at' => now()->subMinutes(10 - $i),
+        ]);
+    }
+
+    $response = $this->get(route('dashboard'))->assertOk();
+
+    $response->assertSee('Broadcast Number 5')
+        ->assertSee('Broadcast Number 4')
+        ->assertSee('Broadcast Number 3')
+        ->assertDontSee('Broadcast Number 1')
+        ->assertDontSee('Broadcast Number 2');
+});

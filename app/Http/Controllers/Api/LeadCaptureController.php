@@ -47,6 +47,25 @@ class LeadCaptureController extends Controller
             ], 403);
         }
 
+        if (app(\App\Services\DisposableDomainDetector::class)->isDisposable($validated['email'])) {
+            return response()->json([
+                'error' => [
+                    'code' => 'DISPOSABLE_EMAIL_REJECTED',
+                    'message' => 'Please use a permanent business or personal email address.',
+                ],
+            ], 422);
+        }
+
+        $planGate = app(\App\Billing\PlanGate::class);
+        if (! $planGate->allows($form->tenant, 'contacts', 1)) {
+            return response()->json([
+                'error' => [
+                    'code' => 'CONTACT_LIMIT_EXCEEDED',
+                    'message' => 'This workspace has reached its contact limit.',
+                ],
+            ], 422);
+        }
+
         $contact = TenantContext::run($form->tenant, function () use ($form, $validated): Contact {
             $contact = Contact::updateOrCreate(
                 ['tenant_id' => $form->tenant_id, 'email' => mb_strtolower($validated['email'])],
@@ -75,7 +94,35 @@ class LeadCaptureController extends Controller
                         'list_id' => $form->list_id,
                     ]);
                 }
+
+                \App\Services\WebhookDispatcher::dispatch(
+                    (string) $form->tenant_id,
+                    \App\Models\WebhookEndpoint::EVENT_CONTACT_CREATED,
+                    [
+                        'contact_id' => $contact->getKey(),
+                        'email' => $contact->email,
+                        'first_name' => $contact->first_name,
+                        'last_name' => $contact->last_name,
+                        'source' => 'lead_form',
+                        'created_at' => now()->toIso8601String(),
+                    ],
+                );
             }
+
+            \App\Services\WebhookDispatcher::dispatch(
+                (string) $form->tenant_id,
+                \App\Models\WebhookEndpoint::EVENT_LEAD_CAPTURED,
+                [
+                    'form_id' => $form->getKey(),
+                    'form_name' => $form->name,
+                    'contact_id' => $contact->getKey(),
+                    'email' => $contact->email,
+                    'first_name' => $contact->first_name,
+                    'last_name' => $contact->last_name,
+                    'was_recently_created' => $contact->wasRecentlyCreated,
+                    'captured_at' => now()->toIso8601String(),
+                ],
+            );
 
             return $contact;
         });

@@ -41,7 +41,7 @@ final class ActivationChecklist
             [
                 'key' => 'verify',
                 'label' => 'Confirm your email address',
-                'help' => 'Proves you own the inbox. Required before the first send — it is what protects everyone\'s deliverability.',
+                'help' => 'Confirms you own the inbox. Required before sending to safeguard your domain and workspace reputation.',
                 'done' => $user?->hasVerifiedEmail() ?? false,
                 'url' => route('verification.notice'),
                 'cta' => 'Confirm now',
@@ -49,7 +49,7 @@ final class ActivationChecklist
             [
                 'key' => 'smtp',
                 'label' => 'Connect an SMTP relay',
-                'help' => 'Your own sending infrastructure. Add more than one and we rotate across them by health.',
+                'help' => 'Link your sending service (Amazon SES, SendGrid, Postmark). We automatically rotate across healthy relays to keep delivery rates high.',
                 'done' => SmtpAccount::query()->exists(),
                 'url' => route('smtp-accounts.index'),
                 'cta' => 'Add a relay',
@@ -57,7 +57,7 @@ final class ActivationChecklist
             [
                 'key' => 'contacts',
                 'label' => 'Bring in your contacts',
-                'help' => 'Import a CSV or drop in a lead-capture form. Duplicates and malformed rows are handled for you.',
+                'help' => 'Upload a CSV or create a lead form. We clean duplicates and invalid syntax automatically so your bounce rate stays near zero.',
                 'done' => Contact::query()->exists(),
                 'url' => route('contacts.index'),
                 'cta' => 'Import contacts',
@@ -65,7 +65,7 @@ final class ActivationChecklist
             [
                 'key' => 'campaign',
                 'label' => 'Build your first campaign',
-                'help' => 'The composer previews exactly what will land, rendered by the same pipeline that sends it.',
+                'help' => 'Draft your message with real-time spam scoring and subject line checks to maximize open rates.',
                 'done' => Campaign::query()->exists(),
                 'url' => route('campaigns.create'),
                 'cta' => 'Open the composer',
@@ -73,7 +73,7 @@ final class ActivationChecklist
             [
                 'key' => 'sent',
                 'label' => 'Send it',
-                'help' => 'Opens, clicks, bounces and unsubscribes start flowing back the moment it goes out.',
+                'help' => 'Dispatch to your audience with automated pacing. Real-time opens, clicks, and deliverability stats flow in instantly.',
                 'done' => Campaign::query()->where('sent_count', '>', 0)->exists(),
                 'url' => route('campaigns.index'),
                 'cta' => 'Review and send',

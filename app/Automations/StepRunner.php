@@ -5,6 +5,7 @@ namespace App\Automations;
 use App\Mail\CampaignEmail;
 use App\Models\AutomationStep;
 use App\Models\Campaign;
+use App\Models\CampaignEvent;
 use App\Models\Contact;
 use App\Models\ContactAutomation;
 use App\Models\SuppressionEntry;
@@ -149,7 +150,8 @@ final class StepRunner
         // An automated message is still a bulk commercial message: CAN-SPAM
         // and GDPR both want a visible opt-out in the body, not only the
         // List-Unsubscribe header that a webmail client may or may not render.
-        $html = UnsubscribeLink::appendFooter($html, $unsubUrl);
+        $postalAddress = (string) ($tenant?->setting('postal_address') ?? '');
+        $html = UnsubscribeLink::appendFooter($html, $unsubUrl, $postalAddress);
 
         // Same open pixel and click relay as a broadcast, so automation
         // performance is measurable instead of invisible.
@@ -179,6 +181,20 @@ final class StepRunner
 
             $pool->commitUsage();
             app(\App\Billing\PlanGate::class)->recordEmailsSent((string) $contact->tenant_id, 1);
+
+            Campaign::withoutGlobalScopes()
+                ->whereKey($campaign->getKey())
+                ->increment('sent_count');
+
+            if ($contact->tenant_id !== null) {
+                CampaignEvent::withoutGlobalScopes()->firstOrCreate([
+                    'campaign_id' => $campaign->getKey(),
+                    'contact_id' => $contact->getKey(),
+                    'type' => CampaignEvent::TYPE_SENT,
+                ], [
+                    'tenant_id' => $contact->tenant_id,
+                ]);
+            }
         } finally {
             // Per-tenant credentials must not linger in the shared config
             // repository; under Octane the next job would inherit them.

@@ -23,11 +23,16 @@ class WelcomeController extends Controller
             return redirect()->route('dashboard');
         }
 
+        $defaultCurrency = (string) \App\Platform\Settings::value('billing.default_currency', config('billing.default_currency', 'USD'));
+        $trialDays = (int) \App\Platform\Settings::value('billing.trial_days', config('billing.trial_days', 14));
+
         return view('welcome', [
             'plans' => $pricing->public(),
             'headline' => $pricing->headline(),
-            'headlineCta' => $pricing->headlineCta(),
-            'schemaOffers' => $pricing->schemaOffers(),
+            'headlineCta' => $pricing->headlineCta($defaultCurrency),
+            'schemaOffers' => $pricing->schemaOffers($defaultCurrency),
+            'defaultCurrency' => $defaultCurrency,
+            'trialDays' => $trialDays,
         ]);
     }
 }

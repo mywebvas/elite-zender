@@ -5,12 +5,12 @@
 ])
 @php
 $variants = [
-    'default'  => 'card',
-    'elevated' => 'card-elevated',
-    'bordered' => 'card-bordered',
+    'default'  => 'neo-box',
+    'elevated' => 'neo-box-lg',
+    'bordered' => 'neo-box-sm',
 ];
-$base = $variants[$variant] ?? 'card';
+$base = $variants[$variant] ?? 'neo-box';
 @endphp
-<div {{ $attributes->merge(['class' => $base . ($padding ? ' p-6' : '') . ' ' . $class]) }}>
+<div {{ $attributes->merge(['class' => 'card ' . $base . ($padding ? ' p-6' : '') . ' ' . $class]) }}>
     {{ $slot }}
 </div>

@@ -21,6 +21,7 @@
         ],
         'Revenue' => [
             ['route' => 'admin.invoices.index', 'label' => 'Billing', 'icon' => 'M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z'],
+            ['route' => 'admin.affiliates.index', 'label' => 'Affiliates & Partners', 'icon' => 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z'],
             ['route' => 'admin.plans.index', 'label' => 'Plans & pricing', 'icon' => 'M7 7h.01M7 3h5a1.99 1.99 0 011.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.99 1.99 0 013 12V7a4 4 0 014-4z', 'super' => true],
         ],
         'Platform' => [
@@ -55,7 +56,10 @@
 
     {{-- ─────────────────── Sidebar ─────────────────── --}}
     <aside class="fixed inset-y-0 left-0 z-40 w-64 flex-shrink-0 -translate-x-full flex-col border-r border-white/[0.08] bg-[#0a0a12] transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] lg:static lg:flex lg:translate-x-0"
-           :class="mobileNav ? 'translate-x-0 flex' : '-translate-x-full'">
+           :class="mobileNav ? 'translate-x-0 flex' : '-translate-x-full'"
+           @click.stop
+           @click.outside="if (mobileNav) mobileNav = false"
+           @keydown.window.escape="mobileNav = false">
 
         {{-- Brand / Header --}}
         <div class="flex h-16 flex-shrink-0 items-center justify-between border-b border-white/[0.08] px-5">
@@ -92,6 +96,7 @@
                             @foreach($visible as $item)
                                 @php $active = request()->routeIs($item['route']) || request()->routeIs(str_replace('.index', '.*', $item['route'])); @endphp
                                 <a href="{{ route($item['route']) }}"
+                                   @click="mobileNav = false"
                                    @class([
                                        'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition-all duration-150',
                                        'bg-amber-500/[0.12] text-amber-300 shadow-[inset_0_1px_0_0_rgba(245,158,11,0.15)] ring-1 ring-amber-500/25' => $active,
@@ -150,7 +155,7 @@
         {{-- Top App Bar --}}
         <header class="sticky top-0 z-20 flex h-16 flex-shrink-0 items-center justify-between gap-4 border-b border-white/[0.08] bg-[#090910]/85 px-4 backdrop-blur-2xl lg:px-8">
             <div class="flex items-center gap-3 min-w-0">
-                <button type="button" @click="mobileNav = true"
+                <button type="button" @click.stop="mobileNav = !mobileNav"
                         class="-ml-1.5 rounded-xl p-2 text-slate-400 hover:bg-white/[0.06] hover:text-white transition lg:hidden"
                         aria-label="Open navigation">
                     <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
@@ -400,7 +405,7 @@
 <x-admin.confirm-modal />
 
 @push('scripts')
-<script nonce="{{ $cspNonce ?? '' }}">
+<script nonce="{{ $cspNonce ?? '' }}" data-cfasync="false">
     window.confirmAction = (options) => {
         window.dispatchEvent(new CustomEvent('open-confirm-modal', { detail: options }));
     };

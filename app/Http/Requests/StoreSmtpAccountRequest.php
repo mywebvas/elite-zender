@@ -45,6 +45,18 @@ class StoreSmtpAccountRequest extends FormRequest
                 SmtpAccount::STATUS_ACTIVE,
                 SmtpAccount::STATUS_PAUSED,
             ])],
+            'is_warmup' => ['nullable', 'boolean'],
+            'warmup_day' => ['nullable', 'integer', 'min:1', 'max:365'],
+            'max_rate_per_second' => ['nullable', 'integer', 'min:1', 'max:100'],
         ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('is_warmup')) {
+            $this->merge([
+                'is_warmup' => $this->boolean('is_warmup'),
+            ]);
+        }
     }
 }

@@ -98,3 +98,25 @@ it('does not write one audit row per imported contact', function (): void {
     expect(Contact::count())->toBe(3)
         ->and(App\Models\AuditLog::where('auditable_type', Contact::class)->count())->toBe(0);
 });
+
+it('skips disposable burner email addresses during CSV import', function (): void {
+    $this->post(route('contacts.import'), [
+        'csv_file' => uploadCsv("email\nlegit@example.com\nthrowaway@mailinator.com\nanother@tempmail.com"),
+        'list_id' => $this->list->id,
+    ])->assertRedirect()->assertSessionHas('success');
+
+    expect(Contact::count())->toBe(1)
+        ->and(Contact::where('email', 'legit@example.com')->exists())->toBeTrue()
+        ->and(Contact::where('email', 'throwaway@mailinator.com')->exists())->toBeFalse();
+});
+
+it('sanitizes common domain typos during CSV import', function (): void {
+    $this->post(route('contacts.import'), [
+        'csv_file' => uploadCsv("email\nsubscriber@gmial.com\ncontact@yaho.com"),
+        'list_id' => $this->list->id,
+    ])->assertRedirect()->assertSessionHas('success');
+
+    expect(Contact::where('email', 'subscriber@gmail.com')->exists())->toBeTrue()
+        ->and(Contact::where('email', 'contact@yahoo.com')->exists())->toBeTrue()
+        ->and(Contact::where('email', 'subscriber@gmial.com')->exists())->toBeFalse();
+});

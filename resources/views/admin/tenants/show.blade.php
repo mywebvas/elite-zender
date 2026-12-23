@@ -25,7 +25,7 @@
     </div>
 
     {{-- Top Workspace Identity Banner --}}
-    <div class="mb-6 rounded-2xl border border-white/[0.08] bg-[#0c0c16] p-6 shadow-sm">
+    <div class="mb-6 rounded-2xl neo-box p-6">
         <div class="flex flex-wrap items-start justify-between gap-4">
             <div class="flex items-center gap-4">
                 <div class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 font-black text-amber-300 ring-1 ring-amber-500/30 text-lg shadow-inner">
@@ -111,7 +111,7 @@
             <div class="grid grid-cols-1 gap-6 xl:grid-cols-3">
                 <div class="space-y-6 xl:col-span-2">
                     {{-- Usage Gauges --}}
-                    <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] p-5 shadow-sm">
+                    <div class="rounded-2xl neo-box p-5">
                         <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-4">Resource Quotas & Utilization</h2>
                         <div class="space-y-4">
                             @foreach($usage as $key => $row)
@@ -132,7 +132,7 @@
                     </div>
 
                     {{-- Customer Users Preview --}}
-                    <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] shadow-sm overflow-hidden">
+                    <div class="rounded-2xl neo-box overflow-hidden">
                         <div class="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
                             <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Workspace Members</h2>
                             <button type="button" @click="activeTab = 'users'" class="text-xs font-bold text-amber-400 hover:underline">View All →</button>
@@ -159,7 +159,7 @@
 
                 <div class="space-y-6">
                     {{-- Subscription Summary Card --}}
-                    <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] p-5 shadow-sm">
+                    <div class="rounded-2xl neo-box p-5">
                         <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Subscription Status</h2>
                         @if($subscription)
                             <div class="rounded-xl border border-white/[0.05] bg-white/[0.02] p-4">
@@ -194,7 +194,7 @@
 
         {{-- TAB 2: TEAM & USERS --}}
         <div x-show="activeTab === 'users'" class="space-y-4">
-            <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] shadow-sm overflow-hidden">
+            <div class="rounded-2xl neo-box overflow-hidden">
                 <div class="border-b border-white/[0.08] px-5 py-4">
                     <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Customer Users in this Workspace</h2>
                 </div>
@@ -237,7 +237,7 @@
 
         {{-- TAB 3: INVOICES --}}
         <div x-show="activeTab === 'invoices'" class="space-y-4">
-            <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] shadow-sm overflow-hidden">
+            <div class="rounded-2xl neo-box overflow-hidden">
                 <div class="border-b border-white/[0.08] px-5 py-4">
                     <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Billing Invoices History</h2>
                 </div>
@@ -273,7 +273,7 @@
 
         {{-- TAB 4: LIFECYCLE HISTORY --}}
         <div x-show="activeTab === 'lifecycle'" class="space-y-4">
-            <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] shadow-sm overflow-hidden">
+            <div class="rounded-2xl neo-box overflow-hidden">
                 <div class="border-b border-white/[0.08] px-5 py-4">
                     <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Delivered Lifecycle Communications</h2>
                     <p class="text-[11px] text-slate-500 mt-0.5">Audit log of system alerts, quota warnings, and billing notices sent to customer contacts.</p>
@@ -303,7 +303,7 @@
             <div x-show="activeTab === 'controls'" class="space-y-6">
                 <div class="grid grid-cols-1 gap-6 sm:grid-cols-2">
                     {{-- Plan Switch Form --}}
-                    <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] p-6 shadow-sm">
+                    <div class="rounded-2xl neo-box p-6">
                         <h2 class="text-sm font-bold text-white mb-1">Administrative Plan Assignment</h2>
                         <p class="text-xs text-slate-400 mb-4">Directly update workspace plan tier without triggering credit card checkout.</p>
                         <form method="POST" action="{{ route('admin.tenants.plan', $tenant->id) }}" class="space-y-3">
@@ -331,7 +331,7 @@
                     </div>
 
                     {{-- Workspace Access Control --}}
-                    <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] p-6 shadow-sm">
+                    <div class="rounded-2xl neo-box p-6">
                         <h2 class="text-sm font-bold text-white mb-1">Workspace Access Lock</h2>
                         <p class="text-xs text-slate-400 mb-4">Suspending pauses campaign sending and blocks sign-in. All contact data is preserved.</p>
                         <form id="access-status-form" method="POST" action="{{ route('admin.tenants.status', $tenant->id) }}" class="space-y-3">

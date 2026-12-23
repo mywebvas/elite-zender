@@ -1,47 +1,67 @@
 @props([
-    'title' => config('platform.name').' — Multi-Tenant Email Marketing Platform',
-    'description' => 'Run email campaigns through your own pool of SMTP relays. Health-weighted rotation, deliverability tooling, automations and real-time analytics.',
-    'image' => '/icons/icon-512.png',
+    'title' => null,
+    'description' => null,
+    'keywords' => null,
+    'image' => null,
     'type' => 'website',
     'noindex' => false,
     'schema' => null,
 ])
 
-{{--
-    Canonical SEO / social block.
+@php
+    $platformName = (string) \App\Platform\Settings::value('platform.name', config('platform.name', 'EliteSender'));
+    $adminTitle = (string) \App\Platform\Settings::value('seo.meta_title', '');
+    $finalTitle = $title ?? (filled($adminTitle) ? $adminTitle : "{$platformName} — Multi-Tenant Email Infrastructure & BYO-SMTP");
 
-    The landing page previously shipped a <title> and a description and nothing
-    else: no canonical URL, no Open Graph, no Twitter card, no structured data.
-    A link shared on Slack, LinkedIn or X rendered as a bare URL, and search
-    engines had nothing to build a rich result from.
---}}
+    $adminDesc = (string) \App\Platform\Settings::value('seo.meta_description', '');
+    $finalDescription = $description ?? (filled($adminDesc) ? $adminDesc : 'Send high-volume marketing campaigns with dedicated relay pool rotation, automated warmup curves, and AI spam protection with zero contact tax.');
 
-<title>{{ $title }}</title>
-<meta name="description" content="{{ $description }}">
-<link rel="canonical" href="{{ url()->current() }}">
+    $adminImage = (string) \App\Platform\Settings::value('seo.og_image', '');
+    $finalImage = $image ?? (filled($adminImage) ? $adminImage : '/icons/icon-512.png');
 
-@if ($noindex)
+    $adminKeywords = (string) \App\Platform\Settings::value('seo.keywords', '');
+    $finalKeywords = $keywords ?? (filled($adminKeywords) ? $adminKeywords : 'BYO-SMTP, Amazon SES newsletter, email marketing, Mailchimp alternative, Klaviyo alternative, email deliverability, relay rotation, email warm-up');
+
+    $globalIndexing = (bool) \App\Platform\Settings::value('seo.indexing_enabled', true);
+    $isNoIndex = $noindex || (! $globalIndexing);
+
+    $twitterHandle = (string) \App\Platform\Settings::value('seo.twitter_handle', '@EliteSenderApp');
+    $canonicalDomain = (string) \App\Platform\Settings::value('seo.canonical_domain', '');
+    $canonicalUrl = filled($canonicalDomain)
+        ? rtrim($canonicalDomain, '/') . request()->getRequestUri()
+        : url()->current();
+@endphp
+
+{{-- Canonical Search & Social Meta --}}
+<title>{{ $finalTitle }}</title>
+<meta name="description" content="{{ $finalDescription }}">
+<meta name="keywords" content="{{ $finalKeywords }}">
+<link rel="canonical" href="{{ $canonicalUrl }}">
+
+@if ($isNoIndex)
     <meta name="robots" content="noindex, nofollow">
 @else
-    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 @endif
 
-{{-- Open Graph --}}
+{{-- Open Graph / Facebook / LinkedIn / Slack --}}
 <meta property="og:type" content="{{ $type }}">
-<meta property="og:site_name" content="{{ config('platform.name') }}">
-<meta property="og:title" content="{{ $title }}">
-<meta property="og:description" content="{{ $description }}">
-<meta property="og:url" content="{{ url()->current() }}">
-<meta property="og:image" content="{{ url($image) }}">
-<meta property="og:image:width" content="512">
-<meta property="og:image:height" content="512">
+<meta property="og:site_name" content="{{ $platformName }}">
+<meta property="og:title" content="{{ $finalTitle }}">
+<meta property="og:description" content="{{ $finalDescription }}">
+<meta property="og:url" content="{{ $canonicalUrl }}">
+<meta property="og:image" content="{{ str_starts_with($finalImage, 'http') ? $finalImage : url($finalImage) }}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
 <meta property="og:locale" content="{{ str_replace('_', '-', app()->getLocale()) }}">
 
-{{-- Twitter / X --}}
+{{-- Twitter / X Cards --}}
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="{{ $title }}">
-<meta name="twitter:description" content="{{ $description }}">
-<meta name="twitter:image" content="{{ url($image) }}">
+<meta name="twitter:site" content="{{ $twitterHandle }}">
+<meta name="twitter:creator" content="{{ $twitterHandle }}">
+<meta name="twitter:title" content="{{ $finalTitle }}">
+<meta name="twitter:description" content="{{ $finalDescription }}">
+<meta name="twitter:image" content="{{ str_starts_with($finalImage, 'http') ? $finalImage : url($finalImage) }}">
 
 {{-- Icons + PWA --}}
 <link rel="icon" href="/favicon.ico" sizes="any">

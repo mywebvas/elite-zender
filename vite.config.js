@@ -28,20 +28,6 @@ export default defineConfig({
         // Source maps make production stack traces readable without shipping
         // the original sources to the browser.
         sourcemap: 'hidden',
-        rollupOptions: {
-            output: {
-                // Quill is only needed on the campaign builder; splitting it
-                // keeps the dashboard's initial payload small. Vite 8 uses
-                // Rolldown, which expects the function form.
-                manualChunks(id) {
-                    if (id.includes('node_modules/quill')) {
-                        return 'editor';
-                    }
-
-                    return undefined;
-                },
-            },
-        },
     },
     server: {
         host: '127.0.0.1',

@@ -1,5 +1,6 @@
 <?php
 
+use App\Console\Commands\DispatchScheduledCampaigns;
 use App\Console\Commands\FinaliseCampaigns;
 use App\Console\Commands\ProcessDataRequests;
 use App\Console\Commands\PurgeAuditLogs;
@@ -39,6 +40,13 @@ Schedule::command(ResetDailySmtpQuotas::class)
 // Automations are the one job where lateness is visible to the recipient:
 // a "welcome" email an hour after signup reads as broken.
 Schedule::command(RunAutomations::class)
+    ->everyMinute()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground();
+
+// Scheduled campaigns: check every minute for campaigns whose scheduled_at has arrived.
+Schedule::command(DispatchScheduledCampaigns::class)
     ->everyMinute()
     ->withoutOverlapping()
     ->onOneServer()

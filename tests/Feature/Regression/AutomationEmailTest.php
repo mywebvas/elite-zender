@@ -118,7 +118,7 @@ it('tracks opens and clicks the same way a broadcast does', function (): void {
     runFirstStepFor($contact);
 
     $pixel = route('tracking.open', ['campaign' => $this->campaign->id, 'contact' => $contact->id]);
-    $click = route('tracking.click', [
+    $click = Illuminate\Support\Facades\URL::signedRoute('tracking.click', [
         'campaign' => $this->campaign->id,
         'contact' => $contact->id,
         'url' => base64_encode('https://example.com/start'),
@@ -142,4 +142,21 @@ it('does not relay the unsubscribe link through the click tracker', function ():
 
         return isset($m[1]) && ! str_contains($m[1], '/t/c/');
     });
+});
+
+it('increments campaign sent_count and logs sent event for attribution', function (): void {
+    Mail::fake();
+
+    $contact = Contact::factory()->create(['tenant_id' => $this->user->tenant_id]);
+
+    runFirstStepFor($contact);
+
+    expect($this->campaign->fresh()->sent_count)->toBe(1);
+
+    test()->assertDatabaseHas('campaign_events', [
+        'campaign_id' => $this->campaign->id,
+        'contact_id' => $contact->id,
+        'type' => App\Models\CampaignEvent::TYPE_SENT,
+        'tenant_id' => $this->user->tenant_id,
+    ]);
 });

@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>503 — Maintenance · EliteSender</title>
-    <script>(function(){var t=localStorage.getItem('theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark'); document.documentElement.style.backgroundColor = '#050508';}else{document.documentElement.classList.remove('dark'); document.documentElement.style.backgroundColor = '#ffffff';}})();</script>
+    <script data-cfasync="false">(function(){var t=localStorage.getItem('theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark'); document.documentElement.style.backgroundColor = '#050508';}else{document.documentElement.classList.remove('dark'); document.documentElement.style.backgroundColor = '#ffffff';}})();</script>
     @vite(['resources/css/app.css'])
 </head>
 <body class="h-full font-sans antialiased bg-white dark:bg-[#050508] flex items-center justify-center px-6">
@@ -16,7 +16,7 @@
         </div>
         <p class="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-widest mb-3">Maintenance</p>
         <h1 class="text-3xl font-black text-slate-900 dark:text-white mb-3">Be right back</h1>
-        <p class="text-slate-500 dark:text-slate-400 mb-2">EliteSender is undergoing scheduled maintenance.</p>
+        <p class="text-slate-500 dark:text-slate-400 mb-2">EliteSender is briefly offline for scheduled system upgrades. We will be back online in just a few minutes.</p>
         @if(isset($exception) && $exception->getMessage()) <p class="text-sm text-slate-400 mb-8">{{ $exception->getMessage() }}</p> @endif
     </div>
 </body>

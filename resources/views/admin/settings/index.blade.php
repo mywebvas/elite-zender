@@ -98,6 +98,155 @@
                             </div>
                         </div>
                     @endforeach
+
+                    @if($groupKey === 'system_mail')
+                        <div class="mt-6 pt-6 border-t border-white/[0.06] space-y-4" x-data="{
+                            testing: false,
+                            testResult: null,
+                            testEmail: '{{ auth('admin')->user()?->email ?? 'admin@elitesender.app' }}',
+                            applyPreset(preset) {
+                                const hostInput = document.getElementById('system__mail__host');
+                                const portInput = document.getElementById('system__mail__port');
+                                const encInput = document.getElementById('system__mail__encryption');
+                                const driverInput = document.getElementById('system__mail__driver');
+                                const presetInput = document.getElementById('system__mail__preset');
+
+                                if (driverInput) driverInput.value = 'managed';
+                                if (presetInput) presetInput.value = preset;
+
+                                if (preset === 'amazon_ses') {
+                                    if (hostInput) hostInput.value = 'email-smtp.us-east-1.amazonaws.com';
+                                    if (portInput) portInput.value = '587';
+                                    if (encInput) encInput.value = 'tls';
+                                } else if (preset === 'postmark') {
+                                    if (hostInput) hostInput.value = 'smtp.postmarkapp.com';
+                                    if (portInput) portInput.value = '587';
+                                    if (encInput) encInput.value = 'tls';
+                                } else if (preset === 'resend') {
+                                    if (hostInput) hostInput.value = 'smtp.resend.com';
+                                    if (portInput) portInput.value = '465';
+                                    if (encInput) encInput.value = 'ssl';
+                                } else if (preset === 'brevo') {
+                                    if (hostInput) hostInput.value = 'smtp-relay.brevo.com';
+                                    if (portInput) portInput.value = '587';
+                                    if (encInput) encInput.value = 'tls';
+                                }
+                            }
+                        }">
+                            <div>
+                                <span class="text-xs font-bold uppercase tracking-wider text-slate-400">1-Click Provider Presets</span>
+                                <p class="text-xs text-slate-500 mt-0.5">Click a provider to auto-fill recommended host, port, and TLS encryption parameters.</p>
+                                <div class="flex flex-wrap items-center gap-2 mt-2.5">
+                                    <button type="button" @click="applyPreset('amazon_ses')" class="px-3 py-1.5 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] text-xs font-semibold text-slate-300 transition">
+                                        Amazon SES
+                                    </button>
+                                    <button type="button" @click="applyPreset('postmark')" class="px-3 py-1.5 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] text-xs font-semibold text-slate-300 transition">
+                                        Postmark
+                                    </button>
+                                    <button type="button" @click="applyPreset('resend')" class="px-3 py-1.5 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] text-xs font-semibold text-slate-300 transition">
+                                        Resend
+                                    </button>
+                                    <button type="button" @click="applyPreset('brevo')" class="px-3 py-1.5 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] text-xs font-semibold text-slate-300 transition">
+                                        Brevo / Sendinblue
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="pt-4 border-t border-white/[0.04] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                                <div class="flex-1">
+                                    <h3 class="text-sm font-semibold text-white">Live System Mail Delivery Test</h3>
+                                    <p class="text-xs text-slate-400 mt-0.5">Dispatches a live verification test email through the configured system credentials to test SMTP handshake &amp; latency.</p>
+                                    <div x-show="testResult" class="mt-2 text-xs font-mono" x-cloak>
+                                        <template x-if="testResult?.success">
+                                            <div class="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-emerald-400 font-semibold flex items-center gap-2">
+                                                <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                                                <span x-text="testResult.message"></span>
+                                            </div>
+                                        </template>
+                                        <template x-if="testResult && !testResult?.success">
+                                            <div class="rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-rose-400 font-semibold flex items-center gap-2">
+                                                <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                                                <span x-text="testResult.message || 'SMTP delivery failed'"></span>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <input type="email" x-model="testEmail" placeholder="your-email@domain.com"
+                                           class="rounded-xl border-0 bg-white/[0.04] px-3 py-2 text-xs text-white ring-1 ring-white/10 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 w-52 font-mono">
+                                    <button type="button" @click="
+                                        testing = true;
+                                        testResult = null;
+                                        fetch('{{ route('admin.settings.test-system-mail') }}', {
+                                            method: 'POST',
+                                            headers: {
+                                                'Content-Type': 'application/json',
+                                                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                                                'Accept': 'application/json'
+                                            },
+                                            body: JSON.stringify({ email: testEmail })
+                                        })
+                                        .then(r => r.json().then(data => ({ ok: r.ok, data })))
+                                        .then(res => { testResult = res.data; })
+                                        .catch(err => { testResult = { success: false, message: err.message }; })
+                                        .finally(() => { testing = false; });
+                                    " :disabled="testing || !testEmail" class="inline-flex shrink-0 items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition-all cursor-pointer disabled:opacity-50">
+                                        <svg x-show="testing" class="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
+                                        <span x-show="!testing">⚡ Send Test Email</span>
+                                        <span x-show="testing" x-cloak>Testing Handshake...</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    @endif
+
+                    @if($groupKey === 'ai')
+                        <div class="mt-6 pt-6 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4" x-data="{ testing: false, testResult: null }">
+                            <div>
+                                <h3 class="text-sm font-semibold text-white">Live OpenRouter Model Diagnostics</h3>
+                                <p class="text-xs text-slate-400 mt-0.5">Discovers available free models (:free), verifies your API key, and benchmarks latency.</p>
+                                <div x-show="testResult" class="mt-2 text-xs font-mono" x-cloak>
+                                    <template x-if="testResult?.success">
+                                        <div class="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-emerald-400 space-y-1">
+                                            <div class="font-semibold flex items-center gap-1.5">
+                                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                                                <span x-text="testResult.message"></span>
+                                            </div>
+                                            <div class="text-[11px] text-emerald-300/80">
+                                                Active Model: <code class="font-bold text-white" x-text="testResult.resolved_model"></code> · <span x-text="testResult.free_models_count + ' free models found'"></span>
+                                            </div>
+                                        </div>
+                                    </template>
+                                    <template x-if="testResult && !testResult?.success">
+                                        <div class="rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-rose-400 font-semibold flex items-center gap-1.5">
+                                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                                            <span x-text="testResult.error || 'Connection failed'"></span>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+                            <button type="button" @click="
+                                testing = true;
+                                testResult = null;
+                                fetch('{{ route('admin.settings.test-openrouter') }}', {
+                                    method: 'POST',
+                                    headers: {
+                                        'Content-Type': 'application/json',
+                                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                                        'Accept': 'application/json'
+                                    }
+                                })
+                                .then(r => r.json())
+                                .then(data => { testResult = data; })
+                                .catch(err => { testResult = { success: false, error: err.message }; })
+                                .finally(() => { testing = false; });
+                            " :disabled="testing" class="inline-flex shrink-0 items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition-all">
+                                <svg x-show="testing" class="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
+                                <span x-show="!testing">✨ Test API & Discover Free Models</span>
+                                <span x-show="testing" x-cloak>Querying OpenRouter...</span>
+                            </button>
+                        </div>
+                    @endif
                 </div>
             </section>
         @endforeach

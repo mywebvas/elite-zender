@@ -59,10 +59,11 @@ it('suppresses and marks a contact on a hard bounce', function (): void {
     ]);
 });
 
-it('leaves a subscriber alone on a soft bounce', function (): void {
+it('leaves a subscriber active on the first soft bounce but increments counter', function (): void {
     $contact = Contact::factory()->create([
         'tenant_id' => $this->user->tenant_id,
         'email' => 'busy@example.com',
+        'bounce_count' => 0,
     ]);
 
     $this->processor->process(
@@ -71,7 +72,26 @@ it('leaves a subscriber alone on a soft bounce', function (): void {
     );
 
     expect($contact->fresh()->status)->toBe(Contact::STATUS_ACTIVE)
+        ->and($contact->fresh()->bounce_count)->toBe(1)
         ->and(SuppressionEntry::suppresses('busy@example.com', $this->user->tenant_id))->toBeFalse();
+});
+
+it('auto-suppresses and marks contact bounced after three consecutive soft bounces', function (): void {
+    $contact = Contact::factory()->create([
+        'tenant_id' => $this->user->tenant_id,
+        'email' => 'persistent-soft@example.com',
+        'bounce_count' => 2,
+    ]);
+
+    $this->processor->process(
+        $this->user->tenant_id,
+        "Final-Recipient: rfc822; persistent-soft@example.com\nStatus: 4.2.2 mailbox full\n",
+    );
+
+    $refreshed = $contact->fresh();
+    expect($refreshed->status)->toBe(Contact::STATUS_BOUNCED)
+        ->and($refreshed->bounce_count)->toBe(3)
+        ->and(SuppressionEntry::suppresses('persistent-soft@example.com', $this->user->tenant_id))->toBeTrue();
 });
 
 it('stores suppression as a keyed hash, never the address', function (): void {

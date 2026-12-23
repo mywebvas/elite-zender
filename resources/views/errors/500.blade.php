@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>500 — Server Error · EliteSender</title>
-    <script>(function(){var t=localStorage.getItem('theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark'); document.documentElement.style.backgroundColor = '#050508';}else{document.documentElement.classList.remove('dark'); document.documentElement.style.backgroundColor = '#ffffff';}})();</script>
+    <script data-cfasync="false">(function(){var t=localStorage.getItem('theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark'); document.documentElement.style.backgroundColor = '#050508';}else{document.documentElement.classList.remove('dark'); document.documentElement.style.backgroundColor = '#ffffff';}})();</script>
     @vite(['resources/css/app.css'])
 </head>
 <body class="h-full font-sans antialiased bg-white dark:bg-[#050508] flex items-center justify-center px-6">
@@ -15,9 +15,9 @@
             </svg>
         </div>
         <p class="text-xs font-bold text-rose-600 dark:text-rose-400 uppercase tracking-widest mb-3">500 Error</p>
-        <h1 class="text-3xl font-black text-slate-900 dark:text-white mb-3">Server error</h1>
-        <p class="text-slate-500 dark:text-slate-400 mb-8">Something went wrong on our end. We have been notified and are working on a fix.</p>
-        <a href="{{ url('/dashboard') }}" class="btn-gradient py-3 px-6 inline-flex">Back to Dashboard</a>
+        <h1 class="text-3xl font-black text-slate-900 dark:text-white mb-3">Something went wrong</h1>
+        <p class="text-slate-500 dark:text-slate-400 mb-8">An unexpected error occurred on our end. Our automated diagnostics have logged this incident and we are investigating.</p>
+        <a href="{{ url('/dashboard') }}" class="btn-gradient py-3 px-6 inline-flex">Back to Dashboard &rarr;</a>
     </div>
 </body>
 </html>

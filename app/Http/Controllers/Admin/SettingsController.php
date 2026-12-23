@@ -45,8 +45,8 @@ class SettingsController extends Controller
             // flat map keyed by index and we rebuild it below.
             $rules['settings.'.str_replace('.', '__', $key)] = match ($meta['type']) {
                 'bool' => ['nullable', 'boolean'],
-                'int' => ['nullable', 'integer', 'min:0', 'max:3650'],
-                default => ['nullable', 'string', 'max:500'],
+                'int' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
+                default => ['nullable', 'string', 'max:2048'],
             };
         }
 
@@ -92,5 +92,41 @@ class SettingsController extends Controller
         );
 
         return back()->with('success', 'Reset to the deployed default.');
+    }
+
+    /** Test OpenRouter connection with configured or submitted key. */
+    public function testOpenRouter(Request $request, \App\Services\OpenRouterService $openRouter): \Illuminate\Http\JsonResponse
+    {
+        $submittedKey = $request->input('api_key') ? (string) $request->input('api_key') : null;
+        $result = $openRouter->testConnection($submittedKey);
+        $freeModels = $openRouter->discoverFreeModels();
+
+        return response()->json([
+            'success' => $result['success'],
+            'message' => $result['success'] ? "Connection successful! Model responded in {$result['latency_ms']}ms." : ($result['error'] ?? 'Connection failed'),
+            'latency_ms' => $result['latency_ms'],
+            'resolved_model' => $result['model'],
+            'free_models_count' => count($freeModels),
+            'error' => $result['error'],
+        ]);
+    }
+
+    /** Test system mail delivery with configured or submitted recipient. */
+    public function testSystemMail(Request $request, \App\Services\SystemMailerService $systemMailer): \Illuminate\Http\JsonResponse
+    {
+        $validated = $request->validate([
+            'email' => ['required', 'email:rfc', 'max:255'],
+        ]);
+
+        $result = $systemMailer->testConnection($validated['email']);
+
+        $this->activity->record(
+            action: 'settings.test_system_mail',
+            description: "Dispatched system test email to {$validated['email']}: ".($result['success'] ? 'SUCCESS' : 'FAILED'),
+            severity: $result['success'] ? AdminActivity::SEVERITY_INFO : AdminActivity::SEVERITY_NOTICE,
+            changes: ['recipient' => $validated['email'], 'result' => $result],
+        );
+
+        return response()->json($result, $result['success'] ? 200 : 422);
     }
 }

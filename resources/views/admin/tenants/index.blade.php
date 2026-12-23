@@ -1,7 +1,7 @@
 <x-layouts.admin title="Workspaces" subtitle="Platform directory of every customer workspace.">
 
     {{-- Filter & Search Toolbar --}}
-    <div class="mb-6 rounded-2xl border border-white/[0.08] bg-[#0c0c16] p-4 shadow-sm">
+    <div class="mb-6 rounded-2xl neo-box p-4">
         <form method="GET" action="{{ route('admin.tenants.index') }}" class="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div class="relative flex-1">
                 <svg class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -37,7 +37,7 @@
     </div>
 
     {{-- Desktop Table View (Hidden on mobile) --}}
-    <div class="hidden lg:block overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c16] shadow-sm">
+    <div class="hidden lg:block overflow-hidden rounded-2xl neo-box">
         <div class="overflow-x-auto">
             <table class="w-full text-left text-xs">
                 <thead class="border-b border-white/[0.08] bg-white/[0.02] text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -113,7 +113,7 @@
     {{-- Mobile Card View (Shown on screens < lg) --}}
     <div class="lg:hidden space-y-3">
         @forelse($tenants as $tenant)
-            <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] p-4 shadow-sm">
+            <div class="rounded-2xl neo-box p-4">
                 <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0">
                         <a href="{{ route('admin.tenants.show', $tenant->id) }}" class="font-bold text-sm text-white hover:text-amber-300 transition block truncate">

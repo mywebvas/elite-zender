@@ -31,6 +31,8 @@ class NoStoreForAuthenticated
         if (str_contains($contentType, 'text/html') || str_contains($contentType, 'application/json')) {
             $response->headers->set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
             $response->headers->set('Pragma', 'no-cache');
+            $response->headers->set('Cloudflare-CDN-Cache-Control', 'no-store');
+            $response->headers->set('CDN-Cache-Control', 'no-store');
         }
 
         return $response;

@@ -23,7 +23,7 @@ it('gives the inline theme script a CSP nonce', function (): void {
 
     // Without a nonce the browser blocks it and every dark-mode visitor gets
     // a white flash on first paint.
-    preg_match('/<script nonce="([^"]+)">\(function\(\)\{var t=localStorage/', $response->getContent(), $m);
+    preg_match('/<script\s+[^>]*nonce="([^"]+)"[^>]*>\(function\(\)\{var t=localStorage/', $response->getContent(), $m);
 
     expect($m[1] ?? null)->not->toBeNull()
         ->and(strlen($m[1]))->toBe(32)

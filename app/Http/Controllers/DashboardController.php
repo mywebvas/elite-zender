@@ -14,12 +14,15 @@ class DashboardController extends Controller
         // render hard-coded "—" for every KPI. Data access belongs here.
         return view('dashboard', [
             'kpis' => $metrics->kpis(),
-            'recentCampaigns' => $metrics->recentCampaigns(),
+            'deliverability' => $metrics->deliverabilityHealth(),
+            'recentCampaigns' => $metrics->recentCampaigns(3),
             'smtpAccounts' => $metrics->smtpHealth(),
             // Shown until the workspace has actually sent something. A KPI
             // grid full of zeroes tells a new customer nothing; the next
             // concrete step tells them everything.
             'activation' => $checklist->summary(),
+            'activitySeries' => $metrics->activityTimeSeries(),
+            'sparklines' => $metrics->sparklines(),
         ]);
     }
 }

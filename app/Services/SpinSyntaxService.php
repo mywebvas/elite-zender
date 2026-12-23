@@ -10,7 +10,7 @@ namespace App\Services;
  * crash is idempotent and variant-level analytics stay meaningful. The old
  * implementation used `array_rand()`, which re-rolled on every render.
  */
-class SpinSyntaxService
+final class SpinSyntaxService
 {
     /** Guard against pathological nesting such as `{{{{a|b}}}}`. */
     private const MAX_PASSES = 100;
@@ -60,9 +60,45 @@ class SpinSyntaxService
             $replacements[mb_strtolower((string) $key)] = (string) $value;
         }
 
+        // 1. Resolve {{ tag | default: 'fallback' }} or {{ tag }}
+        $text = (string) preg_replace_callback(
+            '/\{\{\s*([a-zA-Z0-9_]+)(?:\s*\|\s*(?:default:\s*)?[\'"]?([^\'"}\s]+)[\'"]?)?\s*\}\}/',
+            static function (array $m) use ($replacements): string {
+                $key = mb_strtolower($m[1]);
+                $fallback = $m[2] ?? '';
+
+                if (isset($replacements[$key]) && trim($replacements[$key]) !== '') {
+                    return $replacements[$key];
+                }
+
+                return $fallback !== '' ? $fallback : ($replacements[$key] ?? '');
+            },
+            $text,
+        );
+
+        // 2. Resolve [Tag|Fallback] or [Tag]
         return (string) preg_replace_callback(
-            '/\[([a-zA-Z0-9_]+)\]/',
-            static fn (array $m): string => $replacements[mb_strtolower($m[1])] ?? $m[0],
+            '/\[([a-zA-Z0-9_]+)(?:\|([^\]]+))?\]/',
+            static function (array $m) use ($replacements): string {
+                $key = mb_strtolower($m[1]);
+                $hasFallback = isset($m[2]);
+                $fallback = $hasFallback ? trim($m[2], '\'" ') : null;
+
+                if (isset($replacements[$key])) {
+                    if (trim($replacements[$key]) !== '') {
+                        return $replacements[$key];
+                    }
+
+                    return $fallback ?? '';
+                }
+
+                if ($hasFallback) {
+                    return $fallback ?? '';
+                }
+
+                // Leave unknown tags without fallback untouched (e.g. [URGENT])
+                return $m[0];
+            },
             $text,
         );
     }

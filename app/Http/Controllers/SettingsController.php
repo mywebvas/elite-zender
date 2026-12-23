@@ -12,13 +12,14 @@ use Illuminate\Http\Request;
 
 class SettingsController extends Controller
 {
-    public function edit(): View
+    public function edit(\App\Billing\PlanGate $planGate): View
     {
         $tenant = TenantContext::tenant();
 
         return view('settings.index', [
             'tenant' => $tenant,
             'timezones' => DateTimeZone::listIdentifiers(),
+            'tokens' => auth()->user()?->tokens()->latest()->get() ?? collect(),
             'exports' => $tenant === null ? collect() : \App\Models\DataRequest::withoutGlobalScopes()
                 ->where('tenant_id', $tenant->getKey())
                 ->where('type', \App\Models\DataRequest::TYPE_EXPORT)
@@ -30,6 +31,17 @@ class SettingsController extends Controller
                 ->where('type', \App\Models\DataRequest::TYPE_DELETION)
                 ->where('status', \App\Models\DataRequest::STATUS_PENDING)
                 ->first(),
+            'webhookEndpoints' => $tenant === null ? collect() : \App\Models\WebhookEndpoint::withoutGlobalScopes()
+                ->where('tenant_id', $tenant->getKey())
+                ->latest()
+                ->get(),
+            'availableWebhookEvents' => \App\Models\WebhookEndpoint::AVAILABLE_EVENTS,
+            'canUseByok' => $tenant !== null && $planGate->canUseByok($tenant),
+            'canUseAi' => $tenant !== null && $planGate->canUseAiDeliverability($tenant),
+            'aiLevel' => $tenant !== null ? $planGate->aiLevelFor($tenant) : 'none',
+            'monthlyLimit' => $tenant !== null ? $planGate->aiMonthlyLimit($tenant) : null,
+            'monthlyUsed' => $tenant !== null ? $planGate->aiMonthlyUsed($tenant) : 0,
+            'campaignLimit' => $tenant !== null ? $planGate->aiCampaignLimit($tenant) : null,
         ]);
     }
 
@@ -48,13 +60,23 @@ class SettingsController extends Controller
 
         $validated = $request->validated();
 
+        $settings = $tenant->settings ?? [];
+        if (array_key_exists('timezone', $validated)) {
+            $settings['timezone'] = $validated['timezone'];
+        }
+        if (array_key_exists('reply_to', $validated)) {
+            $settings['reply_to'] = $validated['reply_to'];
+        }
+        if (array_key_exists('postal_address', $validated)) {
+            $settings['postal_address'] = $validated['postal_address'];
+        }
+        if (array_key_exists('country', $validated)) {
+            $settings['country'] = $validated['country'] ? strtoupper((string) $validated['country']) : null;
+        }
+
         $tenant->forceFill([
             'name' => $validated['workspace_name'] ?? $tenant->name,
-            'settings' => array_merge($tenant->settings ?? [], array_filter([
-                'timezone' => $validated['timezone'] ?? null,
-                'reply_to' => $validated['reply_to'] ?? null,
-                'country' => isset($validated['country']) ? strtoupper((string) $validated['country']) : null,
-            ], static fn ($value) => $value !== null)),
+            'settings' => $settings,
         ])->save();
 
         return back()->with('success', 'Settings saved successfully.');
@@ -157,5 +179,35 @@ class SettingsController extends Controller
         $user->forceFill(['notification_preferences' => $preferences])->save();
 
         return back()->with('success', 'Email preferences updated.');
+    }
+
+    /**
+     * Update workspace BYOK AI settings.
+     */
+    public function updateAi(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()?->hasRoleAtLeast(\App\Models\Role::ADMIN) ?? false, 403);
+
+        $tenant = TenantContext::tenant();
+        abort_if($tenant === null, 403);
+
+        $validated = $request->validate([
+            'openrouter_api_key' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $settings = $tenant->settings ?? [];
+        $ai = $settings['ai'] ?? [];
+        $rawKey = ! empty($validated['openrouter_api_key'])
+            ? trim((string) $validated['openrouter_api_key'])
+            : null;
+
+        $ai['openrouter_api_key'] = $rawKey !== null
+            ? \Illuminate\Support\Facades\Crypt::encryptString($rawKey)
+            : null;
+        $settings['ai'] = $ai;
+
+        $tenant->forceFill(['settings' => $settings])->save();
+
+        return back()->with('success', 'AI deliverability settings updated.');
     }
 }

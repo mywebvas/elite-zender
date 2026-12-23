@@ -49,6 +49,8 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
         Route::get('activity', [Admin\ActivityController::class, 'index'])->name('activity.index');
         Route::get('activity/export', [Admin\ActivityController::class, 'export'])->name('activity.export');
 
+        Route::get('affiliates', [Admin\AffiliateController::class, 'index'])->name('affiliates.index');
+
         Route::get('system', [Admin\SystemController::class, 'index'])->name('system.index');
 
         Route::get('suppressions', [Admin\SuppressionController::class, 'index'])->name('suppressions.index');
@@ -70,6 +72,8 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
             Route::post('payments/{payment}/reject', [Admin\InvoiceController::class, 'rejectTransfer'])->name('payments.reject');
             Route::post('invoices/{invoice}/void', [Admin\InvoiceController::class, 'void'])->name('invoices.void');
 
+            Route::post('affiliates/{tenant}/adjust', [Admin\AffiliateController::class, 'adjust'])->name('affiliates.adjust');
+
             Route::post('suppressions', [Admin\SuppressionController::class, 'store'])->name('suppressions.store');
             Route::delete('suppressions/{suppression}', [Admin\SuppressionController::class, 'destroy'])->name('suppressions.destroy');
 
@@ -89,6 +93,8 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
             Route::get('settings', [Admin\SettingsController::class, 'edit'])->name('settings.index');
             Route::put('settings', [Admin\SettingsController::class, 'update'])->name('settings.update');
             Route::post('settings/reset', [Admin\SettingsController::class, 'reset'])->name('settings.reset');
+            Route::post('settings/test-openrouter', [Admin\SettingsController::class, 'testOpenRouter'])->name('settings.test-openrouter');
+            Route::post('settings/test-system-mail', [Admin\SettingsController::class, 'testSystemMail'])->name('settings.test-system-mail');
 
             Route::get('api-keys', [Admin\ApiKeyController::class, 'index'])->name('api-keys.index');
             Route::post('api-keys', [Admin\ApiKeyController::class, 'store'])->name('api-keys.store');

@@ -36,6 +36,11 @@ class AdminFactory extends Factory
         return $this->state(fn () => ['role' => Admin::ROLE_ADMIN]);
     }
 
+    public function superAdmin(): static
+    {
+        return $this->state(fn () => ['role' => Admin::ROLE_SUPER_ADMIN]);
+    }
+
     public function inactive(): static
     {
         return $this->state(fn () => ['is_active' => false]);

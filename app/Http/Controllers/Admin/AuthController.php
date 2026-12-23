@@ -28,13 +28,15 @@ class AuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        // Tighter than the customer limiter: this login guards every workspace
-        // on the platform, not one.
-        $key = 'admin-login:'.$request->ip();
+        // Dual-bucket rate limiting: per IP and per targeted admin account
+        // to prevent distributed brute force across rotating proxy pools.
+        $ipKey = 'admin-login:'.$request->ip();
+        $accountKey = 'admin-login-account:'.\Illuminate\Support\Str::transliterate(\Illuminate\Support\Str::lower($credentials['email']));
 
-        if (RateLimiter::tooManyAttempts($key, 5)) {
+        if (RateLimiter::tooManyAttempts($ipKey, 5) || RateLimiter::tooManyAttempts($accountKey, 10)) {
+            $seconds = max(RateLimiter::availableIn($ipKey), RateLimiter::availableIn($accountKey));
             throw ValidationException::withMessages([
-                'email' => 'Too many attempts. Try again in '.RateLimiter::availableIn($key).' seconds.',
+                'email' => 'Too many attempts. Try again in '.$seconds.' seconds.',
             ]);
         }
 
@@ -44,7 +46,8 @@ class AuthController extends Controller
         // The is_active constraint is part of the credential query, so a
         // deactivated operator is never even password-checked.
         if (! $guard->attempt($credentials + ['is_active' => true], $request->boolean('remember'))) {
-            RateLimiter::hit($key, 900);
+            RateLimiter::hit($ipKey, 900);
+            RateLimiter::hit($accountKey, 900);
 
             // Failed attempts stay in the application log only: writing an
             // attacker-supplied email into an audit table on every guess is a
@@ -54,7 +57,8 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['email' => __('auth.failed')]);
         }
 
-        RateLimiter::clear($key);
+        RateLimiter::clear($ipKey);
+        RateLimiter::clear($accountKey);
         $request->session()->regenerate();
 
         /** @var \App\Models\Admin|null $admin */

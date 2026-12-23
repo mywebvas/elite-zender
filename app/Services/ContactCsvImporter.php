@@ -35,10 +35,22 @@ final class ContactCsvImporter
         'last_name' => ['last name', 'lastname', 'last_name', 'last', 'surname', 'family name'],
     ];
 
+    private readonly DisposableDomainDetector $detector;
+
+    private readonly DomainTypoSanitizer $typoSanitizer;
+
+    public function __construct(
+        ?DisposableDomainDetector $detector = null,
+        ?DomainTypoSanitizer $typoSanitizer = null,
+    ) {
+        $this->detector = $detector ?? app(DisposableDomainDetector::class);
+        $this->typoSanitizer = $typoSanitizer ?? app(DomainTypoSanitizer::class);
+    }
+
     /**
      * @return array{imported: int, duplicates: int, skipped: int, total: int}
      */
-    public function import(string $absolutePath, string $tenantId, ?string $listId = null): array
+    public function import(string $absolutePath, string $tenantId, ?string $listId = null, ?int $maxRows = null): array
     {
         $handle = fopen($absolutePath, 'rb');
 
@@ -59,7 +71,7 @@ final class ContactCsvImporter
                 throw new RuntimeException('CSV must contain an "email" column.');
             }
 
-            return $this->consume($handle, $index, $tenantId, $listId);
+            return $this->consume($handle, $index, $tenantId, $listId, $maxRows);
         } finally {
             fclose($handle);
         }
@@ -70,18 +82,19 @@ final class ContactCsvImporter
      * @param  array{email: int|null, first_name: int|null, last_name: int|null}  $index
      * @return array{imported: int, duplicates: int, skipped: int, total: int}
      */
-    private function consume($handle, array $index, string $tenantId, ?string $listId): array
+    private function consume($handle, array $index, string $tenantId, ?string $listId, ?int $maxRows = null): array
     {
         $imported = 0;
         $duplicates = 0;
         $skipped = 0;
         $total = 0;
+        $effectiveLimit = $maxRows !== null && $maxRows > 0 ? min(self::MAX_ROWS, $maxRows) : self::MAX_ROWS;
 
         /** @var array<string, array<string, string|null>> $batch keyed by email to de-dupe within the file */
         $batch = [];
 
         while (($row = fgetcsv($handle, escape: '')) !== false) {
-            if ($total >= self::MAX_ROWS) {
+            if ($total >= $effectiveLimit) {
                 break;
             }
 
@@ -89,7 +102,7 @@ final class ContactCsvImporter
 
             $email = $this->normaliseEmail($row[$index['email']] ?? null);
 
-            if ($email === null) {
+            if ($email === null || $this->detector->isDisposable($email)) {
                 $skipped++;
 
                 continue;
@@ -214,6 +227,8 @@ final class ContactCsvImporter
         if ($email === '' || mb_strlen($email) > 255) {
             return null;
         }
+
+        $email = $this->typoSanitizer->sanitize($email);
 
         return filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null;
     }

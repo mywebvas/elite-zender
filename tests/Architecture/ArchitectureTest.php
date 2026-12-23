@@ -40,8 +40,7 @@ arch('form requests validate and authorise')
 
 arch('services are final so behaviour cannot be silently overridden')
     ->expect('App\Services')
-    ->toBeFinal()
-    ->ignoring('App\Services\SpinSyntaxService');
+    ->toBeFinal();
 
 arch('support helpers are final and stateless')
     ->expect('App\Support')

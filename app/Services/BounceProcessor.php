@@ -38,9 +38,39 @@ final class BounceProcessor
                 ->first();
 
             if ($classification === BounceClassifier::SOFT) {
-                // Soft failures are recorded for deliverability reporting but
-                // never remove the subscriber.
+                // Soft failures are recorded for deliverability reporting.
+                // After 3 consecutive soft bounces, auto-suppress to protect reputation.
                 $this->recordEvent($tenantId, $contact, $campaignId, CampaignEvent::TYPE_BOUNCE);
+
+                if ($contact !== null) {
+                    $newBounceCount = $contact->bounce_count + 1;
+                    if ($newBounceCount >= 3) {
+                        $contact->forceFill([
+                            'status' => Contact::STATUS_BOUNCED,
+                            'bounce_count' => $newBounceCount,
+                        ])->save();
+
+                        SuppressionEntry::suppress(
+                            $email,
+                            SuppressionEntry::REASON_SOFT_BOUNCE,
+                            $tenantId,
+                        );
+                    } else {
+                        $contact->forceFill(['bounce_count' => $newBounceCount])->save();
+                    }
+
+                    WebhookDispatcher::dispatch(
+                        $tenantId,
+                        \App\Models\WebhookEndpoint::EVENT_BOUNCE_SOFT,
+                        [
+                            'email' => $email,
+                            'campaign_id' => $campaignId,
+                            'contact_id' => $contact->getKey(),
+                            'bounce_count' => $newBounceCount,
+                            'bounced_at' => now()->toIso8601String(),
+                        ],
+                    );
+                }
 
                 return ['classification' => $classification, 'contact_id' => $contact?->getKey()];
             }
@@ -58,6 +88,30 @@ final class BounceProcessor
                     : SuppressionEntry::REASON_HARD_BOUNCE,
                 $tenantId,
             );
+
+            if ($classification === BounceClassifier::HARD) {
+                WebhookDispatcher::dispatch(
+                    $tenantId,
+                    \App\Models\WebhookEndpoint::EVENT_BOUNCE_HARD,
+                    [
+                        'email' => $email,
+                        'campaign_id' => $campaignId,
+                        'contact_id' => $contact?->getKey(),
+                        'bounced_at' => now()->toIso8601String(),
+                    ],
+                );
+            } elseif ($classification === BounceClassifier::COMPLAINT) {
+                WebhookDispatcher::dispatch(
+                    $tenantId,
+                    \App\Models\WebhookEndpoint::EVENT_COMPLAINT_SPAM,
+                    [
+                        'email' => $email,
+                        'campaign_id' => $campaignId,
+                        'contact_id' => $contact?->getKey(),
+                        'complained_at' => now()->toIso8601String(),
+                    ],
+                );
+            }
 
             $this->recordEvent(
                 $tenantId,

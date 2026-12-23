@@ -33,6 +33,7 @@ class ImportContactsJob implements ShouldQueue
         public string $storedPath,
         public ?string $listId = null,
         public ?string $userId = null,
+        public ?int $maxRows = null,
     ) {
         // Bulk work: never let a 500k-row import starve a live send.
         $this->onQueue('low');
@@ -64,7 +65,7 @@ class ImportContactsJob implements ShouldQueue
         // request (or run on the sync driver) unbinds the caller's tenant.
         TenantContext::run($tenant, function () use ($importer, $disk): void {
             try {
-                $result = $importer->import($disk->path($this->storedPath), $this->tenantId, $this->listId);
+                $result = $importer->import($disk->path($this->storedPath), $this->tenantId, $this->listId, $this->maxRows);
 
                 Cache::put(self::cacheKey($this->importId, $this->tenantId), [
                     'state' => 'completed',

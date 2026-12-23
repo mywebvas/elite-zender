@@ -1,4 +1,4 @@
-<x-layouts.guest header="Create your account" subheader="Own your email infrastructure with high-deliverability relay rotation">
+<x-layouts.guest header="Create your workspace" subheader="Take full control of your email deliverability in under 60 seconds">
     <form method="POST" action="{{ route('register') }}" class="space-y-5"
           x-data="{ loading: false, password: '', strength: 0, getStrength() {
               let s = 0;
@@ -25,7 +25,7 @@
 
         {{-- Email --}}
         <div>
-            <label for="email" class="input-label">Email address</label>
+            <label for="email" class="input-label">Work email</label>
             <input id="email" name="email" type="email" autocomplete="email" required
                    value="{{ old('email') }}"
                    class="input @error('email') ring-rose-400 @enderror"
@@ -56,7 +56,7 @@
                 </template>
             </div>
             <p class="mt-1 text-xs text-slate-400" x-show="password.length > 0">
-                <span x-text="['','Weak — add uppercase','Fair — add numbers','Good — add symbols','Strong password'][strength]"></span>
+                <span x-text="['','Weak — add an uppercase letter','Fair — add a number','Good — add a symbol','Strong password!'][strength]"></span>
             </p>
             @error('password')
                 <p class="mt-1.5 text-xs text-rose-500">{{ $message }}</p>
@@ -83,18 +83,18 @@
 
         {{-- Submit --}}
         <button type="submit" :disabled="loading"
-                class="w-full btn-gradient py-3 text-base font-bold rounded-xl transition-all">
-            <svg x-show="loading" class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                class="w-full btn-gradient py-3 text-base font-bold rounded-xl shadow-md hover:shadow-indigo-500/25 active:scale-[0.985] transition-all">
+            <svg x-show="loading" class="w-4 h-4 animate-spin mr-2" fill="none" viewBox="0 0 24 24">
                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
             </svg>
-            <span x-show="!loading">Create free account</span>
-            <span x-show="loading">Creating account...</span>
+            <span x-show="!loading">Create Workspace & Get Started &rarr;</span>
+            <span x-show="loading">Setting up your workspace…</span>
         </button>
     </form>
 
     <p class="mt-8 text-center text-sm text-slate-500 dark:text-slate-400">
-        Already have an account?
-        <a href="{{ route('login') }}" class="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline ml-1">Sign in</a>
+        Already have a workspace?
+        <a href="{{ route('login') }}" class="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline ml-1">Sign in here</a>
     </p>
 </x-layouts.guest>

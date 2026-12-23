@@ -2,12 +2,18 @@
 
     <div class="mx-auto max-w-4xl">
 
-        {{-- Seat meter. The number on the pricing page has to mean something. --}}
-        <section class="card mb-6 p-6">
-            <div class="flex flex-wrap items-start justify-between gap-4">
+        {{-- Seat meter (Royal Blue Signature Tactile). The number on the pricing page has to mean something. --}}
+        <section class="bg-gradient-to-br from-[#0E3E96] via-[#12409A] to-[#0A255E] border border-blue-400/35 shadow-[0_1px_0_rgba(255,255,255,0.2)_inset,0_12px_36px_-8px_rgba(14,62,150,0.5)] rounded-2xl p-6 text-white mb-6 overflow-hidden relative">
+            <div class="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-blue-400/25 blur-2xl"></div>
+            <div class="pointer-events-none absolute -left-20 -bottom-20 h-64 w-64 rounded-full bg-cyan-400/20 blur-2xl"></div>
+
+            <div class="relative flex flex-wrap items-start justify-between gap-4">
                 <div>
-                    <h2 class="text-base font-bold text-slate-900 dark:text-white">Team members</h2>
-                    <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-blue-200/80">Workspace Seats</span>
+                    </div>
+                    <h2 class="text-xl font-bold text-white mt-1">Team members</h2>
+                    <p class="mt-1 text-sm text-blue-100/90 leading-relaxed">
                         @if($seats['limit'] === null)
                             Your plan includes unlimited seats.
                         @else
@@ -18,7 +24,7 @@
 
                 @if($seats['limit'] !== null && $seats['remaining'] === 0)
                     <a href="{{ route('billing.index') }}"
-                       class="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700">
+                       class="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 px-4 py-2 text-xs font-bold text-[#0E3E96] shadow-lg shadow-black/20 transition active:scale-[0.985]">
                         Add seats
                         <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
@@ -29,14 +35,14 @@
 
             @if($seats['limit'] !== null)
                 @php $pct = $seats['limit'] > 0 ? min(100, (int) round($seats['used'] / $seats['limit'] * 100)) : 0; @endphp
-                <div class="mt-4 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10"
+                <div class="relative mt-4 h-2.5 overflow-hidden rounded-full bg-black/35 border border-white/10"
                      role="progressbar" aria-valuenow="{{ $pct }}" aria-valuemin="0" aria-valuemax="100"
                      aria-label="Seats in use">
                     <div @class([
-                            'h-full rounded-full transition-all duration-500',
-                            'bg-rose-500' => $pct >= 100,
-                            'bg-amber-500' => $pct >= 80 && $pct < 100,
-                            'bg-brand-600 dark:bg-brand-500' => $pct < 80,
+                            'h-full rounded-full transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]',
+                            'bg-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.6)]' => $pct >= 100,
+                            'bg-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.6)]' => $pct >= 80 && $pct < 100,
+                            'bg-gradient-to-r from-cyan-400 to-emerald-400 shadow-[0_0_12px_rgba(0,246,197,0.6)]' => $pct < 80,
                          ])
                          style="width: {{ $pct }}%"></div>
                 </div>
@@ -86,10 +92,10 @@
             </form>
 
             <dl class="mt-5 grid gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500 dark:border-white/[0.06] dark:text-slate-400 sm:grid-cols-2">
-                <div><dt class="inline font-semibold text-slate-700 dark:text-slate-300">Owner</dt> — everything, including billing and ownership.</div>
-                <div><dt class="inline font-semibold text-slate-700 dark:text-slate-300">Admin</dt> — everything except transferring ownership.</div>
-                <div><dt class="inline font-semibold text-slate-700 dark:text-slate-300">Member</dt> — create and send campaigns; no relays or billing.</div>
-                <div><dt class="inline font-semibold text-slate-700 dark:text-slate-300">Viewer</dt> — read-only.</div>
+                <div><dt class="inline font-semibold text-slate-700 dark:text-slate-300">Owner</dt> — full workspace control, billing management, and ownership transfer.</div>
+                <div><dt class="inline font-semibold text-slate-700 dark:text-slate-300">Admin</dt> — manage campaigns, audiences, relays, and team members.</div>
+                <div><dt class="inline font-semibold text-slate-700 dark:text-slate-300">Member</dt> — draft and send campaigns and manage contact lists.</div>
+                <div><dt class="inline font-semibold text-slate-700 dark:text-slate-300">Viewer</dt> — read-only access to campaigns and performance metrics.</div>
             </dl>
         </section>
 

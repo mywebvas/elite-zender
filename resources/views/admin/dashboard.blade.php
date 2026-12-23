@@ -3,9 +3,9 @@
     {{-- ─────────────────── Critical Attention Center ─────────────────── --}}
     @php $needsAttention = array_filter($attention); @endphp
     @if($needsAttention)
-        <section class="mb-8 overflow-hidden rounded-2xl border border-amber-500/35 bg-gradient-to-r from-amber-500/[0.12] via-amber-500/[0.06] to-transparent p-5 shadow-lg shadow-amber-950/20" aria-label="Actionable alerts">
+        <section class="mb-8 overflow-hidden rounded-2xl border-2 border-amber-500/40 bg-gradient-to-r from-amber-500/[0.14] via-amber-500/[0.06] to-transparent p-5 shadow-[0_8px_32px_-8px_rgba(245,158,11,0.2)]" aria-label="Actionable alerts">
             <div class="flex items-start gap-4">
-                <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400 ring-1 ring-amber-500/30">
+                <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400 ring-1 ring-amber-500/40 shadow-inner">
                     <svg class="h-5 w-5 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
                     </svg>
@@ -13,7 +13,7 @@
                 <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2">
                         <h2 class="text-sm font-extrabold uppercase tracking-wider text-amber-300">Needs attention</h2>
-                        <span class="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">{{ count($needsAttention) }} issue(s)</span>
+                        <span class="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold text-amber-300 border border-amber-400/30">{{ count($needsAttention) }} issue(s)</span>
                     </div>
                     <div class="mt-3 flex flex-wrap gap-3">
                         @if($attention['failed_jobs'])
@@ -57,7 +57,7 @@
                 ['label' => 'Emails Dispatched', 'value' => $stats['emails_sent'], 'meta' => 'Total outbound', 'icon' => 'M13 10V3L4 14h7v7l9-11h-7z'],
                 ['label' => 'Active Tenants', 'value' => $stats['active_tenants'], 'meta' => 'In good standing', 'icon' => 'M9 12l2 2 4-4'],
             ] as $kpi)
-                <div class="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c16] p-4.5 shadow-sm transition hover:border-amber-500/30">
+                <div class="relative overflow-hidden rounded-2xl neo-box p-4.5 transition-all duration-200 hover:border-amber-500/40 hover:-translate-y-0.5">
                     <div class="flex items-center justify-between text-slate-400">
                         <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">{{ $kpi['label'] }}</span>
                         <svg class="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -74,7 +74,7 @@
     {{-- ─────────────────── Revenue & Subscriptions Matrix ─────────────────── --}}
     <section class="mb-8 grid grid-cols-1 gap-6 lg:grid-cols-3" aria-label="Financials and Plans">
         {{-- Revenue Stream --}}
-        <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] p-5 shadow-sm">
+        <div class="rounded-2xl neo-box p-5">
             <div class="flex items-center justify-between border-b border-white/[0.06] pb-3 mb-4">
                 <div class="flex items-center gap-2">
                     <span class="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400 text-xs font-bold">$</span>
@@ -109,7 +109,7 @@
         </div>
 
         {{-- Subscriptions State --}}
-        <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] p-5 shadow-sm">
+        <div class="rounded-2xl neo-box p-5">
             <div class="flex items-center justify-between border-b border-white/[0.06] pb-3 mb-4">
                 <div class="flex items-center gap-2">
                     <span class="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-400 text-xs font-bold">#</span>
@@ -142,7 +142,7 @@
         </div>
 
         {{-- Customers by Plan --}}
-        <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] p-5 shadow-sm">
+        <div class="rounded-2xl neo-box p-5">
             <div class="flex items-center justify-between border-b border-white/[0.06] pb-3 mb-4">
                 <div class="flex items-center gap-2">
                     <span class="flex h-6 w-6 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 text-xs font-bold">★</span>
@@ -172,7 +172,7 @@
     {{-- ─────────────────── Actionable Queues ─────────────────── --}}
     <section class="grid grid-cols-1 gap-6 xl:grid-cols-2" aria-label="Pending Approvals and Overdues">
         {{-- Bank Transfers Awaiting Review --}}
-        <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] shadow-sm">
+        <div class="rounded-2xl neo-box overflow-hidden">
             <div class="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
                 <div class="flex items-center gap-2">
                     <span class="h-2 w-2 rounded-full bg-amber-400"></span>
@@ -215,7 +215,7 @@
         </div>
 
         {{-- Overdue Invoices --}}
-        <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] shadow-sm">
+        <div class="rounded-2xl neo-box overflow-hidden">
             <div class="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
                 <div class="flex items-center gap-2">
                     <span class="h-2 w-2 rounded-full bg-rose-400"></span>
@@ -261,7 +261,7 @@
     {{-- ─────────────────── Activity & Workspaces ─────────────────── --}}
     <section class="mt-8 grid grid-cols-1 gap-6 xl:grid-cols-2" aria-label="Audit Activity and Workspaces">
         {{-- Recent Operator Activity --}}
-        <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] shadow-sm">
+        <div class="rounded-2xl neo-box overflow-hidden">
             <div class="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
                 <div class="flex items-center gap-2">
                     <span class="h-2 w-2 rounded-full bg-slate-400"></span>
@@ -301,7 +301,7 @@
         </div>
 
         {{-- Newest Workspaces --}}
-        <div class="rounded-2xl border border-white/[0.08] bg-[#0c0c16] shadow-sm">
+        <div class="rounded-2xl neo-box overflow-hidden">
             <div class="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
                 <div class="flex items-center gap-2">
                     <span class="h-2 w-2 rounded-full bg-amber-400"></span>

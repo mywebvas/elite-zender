@@ -43,3 +43,18 @@ test('it compiles combined spintax and shortcodes', function (): void {
     $result = $service->compile('{Hello|Hi} [Name]', ['Name' => 'Alice']);
     expect(['Hello Alice', 'Hi Alice'])->toContain($result);
 });
+
+test('it supports fallback values for empty or missing tags', function (): void {
+    $service = new SpinSyntaxService;
+
+    // Bracket with fallback: populated
+    expect($service->compile('Hi [Name|friend]!', ['Name' => 'Alice']))->toBe('Hi Alice!')
+        // Bracket with fallback: empty
+        ->and($service->compile('Hi [Name|friend]!', ['Name' => '']))->toBe('Hi friend!')
+        // Curly with default: populated
+        ->and($service->compile('Hi {{ first_name | default: "there" }}!', ['first_name' => 'Bob']))->toBe('Hi Bob!')
+        // Curly with default: empty
+        ->and($service->compile('Hi {{ first_name | default: "there" }}!', ['first_name' => '']))->toBe('Hi there!')
+        // Preserves bracketed non-tags without fallback
+        ->and($service->compile('[ANNOUNCEMENT] Hi [first_name|team]!', ['first_name' => '']))->toBe('[ANNOUNCEMENT] Hi team!');
+});

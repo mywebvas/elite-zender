@@ -330,7 +330,7 @@ it('fires on an open and a click', function (): void {
     ($this->makeAutomation)(Automation::TRIGGER_CAMPAIGN_CLICKED, [[AutomationStep::TYPE_ADD_TAG, ['tag_name' => 'clicker']]]);
 
     $this->get(route('tracking.open', ['campaign' => $campaign->id, 'contact' => $contact->id]))->assertOk();
-    $this->get(route('tracking.click', [
+    $this->get(Illuminate\Support\Facades\URL::signedRoute('tracking.click', [
         'campaign' => $campaign->id, 'contact' => $contact->id, 'url' => base64_encode('https://example.com'),
     ]))->assertRedirect();
 

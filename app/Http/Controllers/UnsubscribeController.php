@@ -54,6 +54,19 @@ class UnsubscribeController extends Controller
                 ], [
                     'tenant_id' => $campaignModel->tenant_id,
                 ]);
+
+                if ($campaignModel->tenant_id !== null) {
+                    \App\Services\WebhookDispatcher::dispatch(
+                        (string) $campaignModel->tenant_id,
+                        \App\Models\WebhookEndpoint::EVENT_CONTACT_UNSUBSCRIBED,
+                        [
+                            'campaign_id' => $campaignModel->getKey(),
+                            'contact_id' => $contactModel->getKey(),
+                            'email' => $contactModel->email,
+                            'unsubscribed_at' => now()->toIso8601String(),
+                        ],
+                    );
+                }
             }
         });
 

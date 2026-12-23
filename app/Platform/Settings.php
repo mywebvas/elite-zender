@@ -27,6 +27,7 @@ final class Settings
         'billing.gateways.paystack.secret_key',
         'billing.gateways.stripe.secret_key',
         'billing.gateways.stripe.webhook_secret',
+        'ai.openrouter.api_key',
     ];
 
     /**
@@ -49,6 +50,7 @@ final class Settings
             // ── Billing ─────────────────────────────────────────────────────
             'billing.trial_days' => ['group' => 'billing', 'label' => 'Trial length (days)', 'help' => 'Applies to workspaces created from now on.', 'type' => 'int'],
             'billing.grace_days' => ['group' => 'billing', 'label' => 'Grace period (days)', 'help' => 'How long an unpaid workspace keeps sending before it is paused.', 'type' => 'int'],
+            'billing.downgrade_hold_hours' => ['group' => 'billing', 'label' => 'In-Flight Downgrade Safe Hold (Hours)', 'help' => 'Safe completion buffer hours when downgrading with active in-flight campaigns, automations, or relay overages (e.g. 1 to 24).', 'type' => 'int'],
             'billing.default_currency' => ['group' => 'billing', 'label' => 'Default currency', 'help' => 'Used for every workspace outside the naira countries.', 'type' => 'string'],
             'billing.gateways.default' => ['group' => 'billing', 'label' => 'Preferred gateway', 'help' => 'Offered first at checkout when more than one can settle the currency.', 'type' => 'string'],
 
@@ -72,6 +74,50 @@ final class Settings
             'billing.gateways.manual.accounts.USD.account_name' => ['group' => 'bank', 'label' => 'USD — account name', 'help' => '', 'type' => 'string'],
             'billing.gateways.manual.accounts.USD.account_number' => ['group' => 'bank', 'label' => 'USD — account number', 'help' => 'Leave blank to hide bank transfer for dollars.', 'type' => 'string'],
             'billing.gateways.manual.accounts.USD.swift' => ['group' => 'bank', 'label' => 'USD — SWIFT/BIC', 'help' => '', 'type' => 'string'],
+            // ── AI Deliverability Copilot ──────────────────────────────────
+            'ai.openrouter.api_key' => ['group' => 'ai', 'label' => 'OpenRouter API Key', 'help' => 'Required for AI deliverability rewrites. Encrypted at rest.', 'type' => 'secret'],
+            'ai.openrouter.auto_select_free' => ['group' => 'ai', 'label' => 'Auto-select most powerful free models', 'help' => 'Automatically detects and routes completions to the highest-performing free OpenRouter models (:free) with zero API billing costs.', 'type' => 'bool'],
+            'ai.openrouter.model' => ['group' => 'ai', 'label' => 'Default / Fallback Model', 'help' => 'e.g. google/gemini-2.0-flash-exp:free, anthropic/claude-3.5-sonnet, deepseek/deepseek-chat, meta-llama/llama-3.3-70b-instruct:free', 'type' => 'string'],
+            'ai.openrouter.models_list' => ['group' => 'ai', 'label' => 'Allowed Models List', 'help' => 'Comma-separated list of approved models. e.g. google/gemini-2.0-flash-exp:free,meta-llama/llama-3.3-70b-instruct:free,deepseek/deepseek-chat', 'type' => 'string'],
+            'ai.addon.enabled' => ['group' => 'ai', 'label' => 'Enable AI Copilot as Paid Add-on', 'help' => 'Allow workspaces on plans without AI to purchase it as an extra recurring monthly add-on.', 'type' => 'bool'],
+            'ai.addon.default_level' => ['group' => 'ai', 'label' => 'AI Copilot Add-on Quota Tier', 'help' => 'Quota level granted by the add-on (low, medium, high, extra_high).', 'type' => 'string'],
+            'ai.addon.price_usd' => ['group' => 'ai', 'label' => 'AI Add-on Price (USD cents)', 'help' => 'Price in cents per month, e.g. 1900 for $19.00/month.', 'type' => 'int'],
+            'ai.addon.price_ngn' => ['group' => 'ai', 'label' => 'AI Add-on Price (NGN kobo)', 'help' => 'Price in kobo per month, e.g. 1500000 for ₦15,000/month.', 'type' => 'int'],
+            'ai.byok.enabled' => ['group' => 'ai', 'label' => 'Platform BYOK Master Switch', 'help' => 'Master switch for BYOK (Bring Your Own Key). When disabled, BYOK cannot be used on any plan.', 'type' => 'bool'],
+            'ai.byok_addon.enabled' => ['group' => 'ai', 'label' => 'Offer BYOK as Paid Add-on', 'help' => 'Allow workspaces whose plan does not include BYOK to purchase BYOK access as a monthly add-on.', 'type' => 'bool'],
+            'ai.byok_addon.price_usd' => ['group' => 'ai', 'label' => 'BYOK Add-on Price (USD cents)', 'help' => 'e.g. 500 for $5.00/month.', 'type' => 'int'],
+            'ai.byok_addon.price_ngn' => ['group' => 'ai', 'label' => 'BYOK Add-on Price (NGN kobo)', 'help' => 'e.g. 400000 for ₦4,000/month.', 'type' => 'int'],
+
+            // ── System Transactional Mail ──────────────────────────────────
+            'system.mail.driver' => ['group' => 'system_mail', 'label' => 'System Mail Driver', 'help' => 'env (default fallback) or managed (configured below)', 'type' => 'string'],
+            'system.mail.preset' => ['group' => 'system_mail', 'label' => 'Provider Preset', 'help' => 'amazon_ses, postmark, resend, brevo, custom_smtp', 'type' => 'string'],
+            'system.mail.host' => ['group' => 'system_mail', 'label' => 'SMTP Host', 'help' => 'e.g. smtp.postmarkapp.com or email-smtp.us-east-1.amazonaws.com', 'type' => 'string'],
+            'system.mail.port' => ['group' => 'system_mail', 'label' => 'SMTP Port', 'help' => '587, 465, or 25', 'type' => 'int'],
+            'system.mail.encryption' => ['group' => 'system_mail', 'label' => 'Encryption', 'help' => 'tls, ssl, or none', 'type' => 'string'],
+            'system.mail.username' => ['group' => 'system_mail', 'label' => 'SMTP Username', 'help' => 'Username or access key ID', 'type' => 'string'],
+            'system.mail.password' => ['group' => 'system_mail', 'label' => 'SMTP Password', 'help' => 'SMTP password or secret access key. Encrypted at rest.', 'type' => 'secret'],
+            'system.mail.from_address' => ['group' => 'system_mail', 'label' => 'System From Address', 'help' => 'e.g. notifications@elitesender.app', 'type' => 'string'],
+            'system.mail.from_name' => ['group' => 'system_mail', 'label' => 'System From Name', 'help' => 'e.g. EliteSender System', 'type' => 'string'],
+
+            // ── Advanced SEO, AEO & AI Visibility ──────────────────────────
+            'seo.meta_title' => ['group' => 'seo', 'label' => 'Default Meta Title', 'help' => 'Headline for browser tabs and search engine cards', 'type' => 'string'],
+            'seo.meta_description' => ['group' => 'seo', 'label' => 'Default Meta Description', 'help' => 'Truthful 150-160 character overview for SERPs and social crawlers', 'type' => 'string'],
+            'seo.keywords' => ['group' => 'seo', 'label' => 'Target SEO & Competitor Keywords', 'help' => 'Comma-separated keywords (e.g. BYO-SMTP, Amazon SES newsletter, Mailchimp alternative, Klaviyo alternative)', 'type' => 'string'],
+            'seo.og_image' => ['group' => 'seo', 'label' => 'Open Graph Social Card Image URL', 'help' => 'Public 1200x630px image URL for Twitter/X, LinkedIn, Slack embeds', 'type' => 'string'],
+            'seo.twitter_handle' => ['group' => 'seo', 'label' => 'Twitter / X Handle', 'help' => 'e.g. @EliteSenderApp', 'type' => 'string'],
+            'seo.indexing_enabled' => ['group' => 'seo', 'label' => 'Allow Search Engine Indexing', 'help' => 'Master switch. When off, renders noindex, nofollow on all public pages.', 'type' => 'bool'],
+            'seo.llm_indexing_enabled' => ['group' => 'seo', 'label' => 'Enable LLM AI Crawlers (/llms.txt)', 'help' => 'Allows Perplexity, ChatGPT, Claude, and Gemini to index markdown specs.', 'type' => 'bool'],
+            'seo.canonical_domain' => ['group' => 'seo', 'label' => 'Canonical Website URL', 'help' => 'e.g. https://elitesender.app', 'type' => 'string'],
+
+            // ── Ambassador & Referral Rewards ──────────────────────────────
+            'affiliate.enabled' => ['group' => 'affiliate', 'label' => 'Enable Ambassador & Referral Program', 'help' => 'Master switch for customer referral links, gamification and commissions.', 'type' => 'bool'],
+            'affiliate.commission_rate' => ['group' => 'affiliate', 'label' => 'Recurring Commission Rate (%)', 'help' => 'Default recurring share (e.g. 20 for 20%). Admin editable.', 'type' => 'int'],
+            'affiliate.cookie_days' => ['group' => 'affiliate', 'label' => 'Attribution Cookie Window (Days)', 'help' => 'How long visitor referral tracking cookie persists (default: 60).', 'type' => 'int'],
+            'affiliate.min_payout_amount' => ['group' => 'affiliate', 'label' => 'Minimum Cash Payout Ceiling (USD)', 'help' => 'Minimum accumulated commission required before cash payout request (default: 50 for $50).', 'type' => 'int'],
+            'affiliate.signup_bonus_sends' => ['group' => 'affiliate', 'label' => 'Referred Signup Bonus Sends', 'help' => 'Free monthly send allowance added when referred friend signs up (default: 1000).', 'type' => 'int'],
+            'affiliate.signup_bonus_ai' => ['group' => 'affiliate', 'label' => 'Referred Signup Bonus AI Checks', 'help' => 'Free AI deliverability optimizations added upon signup (default: 5).', 'type' => 'int'],
+            'affiliate.milestone_relay_sends' => ['group' => 'affiliate', 'label' => 'Relay Verification Milestone Bonus Sends', 'help' => 'Awarded when workspace passes SPF/DKIM/DMARC on 1st relay (default: 500).', 'type' => 'int'],
+            'affiliate.milestone_first_campaign_ai' => ['group' => 'affiliate', 'label' => 'First Campaign Milestone Bonus AI Checks', 'help' => 'Awarded when 1st campaign delivers successfully (default: 10).', 'type' => 'int'],
         ];
     }
 
@@ -80,10 +126,14 @@ final class Settings
     {
         return [
             'platform' => 'Platform',
+            'system_mail' => 'System Transactional Email',
+            'seo' => 'SEO, AEO & AI Visibility',
+            'affiliate' => 'Ambassador & Referral Rewards',
             'billing' => 'Billing rules',
             'paystack' => 'Paystack',
             'stripe' => 'Stripe',
             'bank' => 'Bank transfer',
+            'ai' => 'AI Deliverability Copilot',
         ];
     }
 
@@ -102,6 +152,14 @@ final class Settings
         }
 
         return $overrides[$key] ?? config($key, $default);
+    }
+
+    /**
+     * Static accessor for platform settings.
+     */
+    public static function value(string $key, mixed $default = null): mixed
+    {
+        return app(self::class)->get($key, $default);
     }
 
     /** @param array<string, mixed> $values */
@@ -160,8 +218,12 @@ final class Settings
         return Cache::remember(self::CACHE_KEY, 300, function (): array {
             $decoded = [];
 
-            foreach (Setting::all() as $setting) {
-                $decoded[$setting->key] = $this->decode($setting->getRawOriginal('value'), $setting->type);
+            try {
+                foreach (Setting::all() as $setting) {
+                    $decoded[$setting->key] = $this->decode($setting->getRawOriginal('value'), $setting->type);
+                }
+            } catch (Throwable) {
+                return [];
             }
 
             return $decoded;

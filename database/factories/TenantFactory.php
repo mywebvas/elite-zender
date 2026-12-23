@@ -19,7 +19,9 @@ class TenantFactory extends Factory
         return [
             'name' => fake()->company(),
             'slug' => Str::slug(fake()->unique()->company()),
-            'settings' => [],
+            'settings' => [
+                'postal_address' => '100 Market St, San Francisco, CA 94105',
+            ],
             'status' => 'active',
         ];
     }

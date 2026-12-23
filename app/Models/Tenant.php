@@ -5,8 +5,10 @@ namespace App\Models;
 use App\Tenancy\HasUuid7;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Str;
 
 /**
  * Tenant root entity. Row-scoped models belong to exactly one tenant.
@@ -16,6 +18,12 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string $slug
  * @property array<string, mixed>|null $settings
  * @property string $status
+ * @property string|null $referral_code
+ * @property string|null $referred_by_tenant_id
+ * @property int $invoice_credit_usd
+ * @property int $invoice_credit_ngn
+ * @property int $bonus_emails_per_month
+ * @property int $bonus_ai_checks
  */
 class Tenant extends Model
 {
@@ -27,7 +35,63 @@ class Tenant extends Model
     public const STATUS_SUSPENDED = 'suspended';
 
     /** @var list<string> */
-    protected $fillable = ['name', 'slug', 'settings', 'status'];
+    protected $fillable = [
+        'name',
+        'slug',
+        'settings',
+        'status',
+        'referral_code',
+        'referred_by_tenant_id',
+        'invoice_credit_usd',
+        'invoice_credit_ngn',
+        'bonus_emails_per_month',
+        'bonus_ai_checks',
+    ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $tenant): void {
+            $tenant->referral_code ??= self::generateUniqueReferralCode();
+        });
+    }
+
+    public static function generateUniqueReferralCode(): string
+    {
+        do {
+            $code = 'ES-'.strtoupper(Str::random(6));
+        } while (self::withoutGlobalScopes()->where('referral_code', $code)->exists());
+
+        return $code;
+    }
+
+    public function generateReferralCode(): string
+    {
+        return self::generateUniqueReferralCode();
+    }
+
+    /** @return BelongsTo<Tenant, $this> */
+    public function referredBy(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'referred_by_tenant_id');
+    }
+
+    /** @return HasMany<AffiliateReferral, $this> */
+    public function affiliateReferrals(): HasMany
+    {
+        return $this->hasMany(AffiliateReferral::class, 'referrer_tenant_id');
+    }
+
+    /** @return HasMany<AffiliateReferral, $this> */
+    public function referrals(): HasMany
+    {
+        return $this->affiliateReferrals();
+    }
+
+    /** @return HasMany<AffiliateReward, $this> */
+    public function affiliateRewards(): HasMany
+    {
+        return $this->hasMany(AffiliateReward::class);
+    }
 
     /** @return HasMany<SmtpAccount, $this> */
     public function smtpAccounts(): HasMany
@@ -75,6 +139,10 @@ class Tenant extends Model
     {
         return [
             'settings' => 'array',
+            'invoice_credit_usd' => 'integer',
+            'invoice_credit_ngn' => 'integer',
+            'bonus_emails_per_month' => 'integer',
+            'bonus_ai_checks' => 'integer',
         ];
     }
 }

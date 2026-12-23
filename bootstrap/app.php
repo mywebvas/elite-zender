@@ -52,12 +52,14 @@ return Application::configure(basePath: dirname(__DIR__))
             ResolveTenant::class,
             ShareImpersonationBanner::class,
             NoStoreForAuthenticated::class,
+            App\Http\Middleware\TrackAffiliateReferral::class,
         ]);
         $middleware->api(append: [ResolveTenant::class, NoStoreForAuthenticated::class]);
 
         $middleware->alias([
             'public-cors' => PublicApiCors::class,
             'admin' => EnsureAdmin::class,
+            'token-ability' => App\Http\Middleware\EnforceTokenAbility::class,
         ]);
 
         // RFC 8058 one-click unsubscribe is a cross-origin POST issued by the

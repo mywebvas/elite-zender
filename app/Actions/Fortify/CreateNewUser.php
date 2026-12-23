@@ -3,11 +3,13 @@
 namespace App\Actions\Fortify;
 
 use App\Models\User;
+use Closure;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
+use Throwable;
 
 class CreateNewUser implements CreatesNewUsers
 {
@@ -30,6 +32,11 @@ class CreateNewUser implements CreatesNewUsers
                 'email',
                 'max:255',
                 Rule::unique(User::class),
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    if (is_string($value) && app(\App\Services\DisposableDomainDetector::class)->isDisposable($value)) {
+                        $fail('Please use a permanent business or personal email address.');
+                    }
+                },
             ],
             'password' => $this->passwordRules(),
         ])->validate();
@@ -53,6 +60,16 @@ class CreateNewUser implements CreatesNewUsers
             // row would fall back to free-tier limits with no way to upgrade
             // from the billing page.
             app(\App\Billing\BillingService::class)->startTrial($tenant);
+
+            // Attribute referral if cookie or request param is present.
+            $refCode = $input['ref'] ?? request()->cookie('es_ref') ?? request()->query('ref');
+            if (is_string($refCode) && filled($refCode)) {
+                try {
+                    app(\App\Services\AmbassadorService::class)->recordReferral($tenant, (string) $refCode);
+                } catch (Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('Referral attribution failed during signup: '.$e->getMessage());
+                }
+            }
 
             return $user;
         });

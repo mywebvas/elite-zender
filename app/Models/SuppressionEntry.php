@@ -21,6 +21,8 @@ class SuppressionEntry extends Model
 
     public const REASON_HARD_BOUNCE = 'bounce_hard';
 
+    public const REASON_SOFT_BOUNCE = 'bounce_soft';
+
     public const REASON_COMPLAINT = 'complaint';
 
     public const REASON_UNSUBSCRIBE = 'unsubscribe';
@@ -43,10 +45,25 @@ class SuppressionEntry extends Model
 
     public static function suppress(string $email, string $reason, ?string $tenantId = null, ?string $detail = null): self
     {
-        return static::firstOrCreate(
+        $entry = static::firstOrCreate(
             ['tenant_id' => $tenantId, 'email_hash' => static::hash($email)],
             ['reason' => $reason, 'detail' => $detail],
         );
+
+        if ($entry->wasRecentlyCreated && $tenantId !== null) {
+            \App\Services\WebhookDispatcher::dispatch(
+                $tenantId,
+                WebhookEndpoint::EVENT_CONTACT_SUPPRESSED,
+                [
+                    'email' => $email,
+                    'reason' => $reason,
+                    'detail' => $detail,
+                    'suppressed_at' => now()->toIso8601String(),
+                ],
+            );
+        }
+
+        return $entry;
     }
 
     public static function suppresses(string $email, ?string $tenantId = null): bool

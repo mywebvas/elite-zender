@@ -37,22 +37,33 @@ final class UnsubscribeLink
      * automations share this markup so the two can never drift — automation
      * mail used to ship with no visible link at all.
      */
-    public static function footerHtml(string $unsubUrl): string
+    public static function footerHtml(string $unsubUrl, ?string $postalAddress = null): string
     {
+        $addressHtml = filled($postalAddress)
+            ? '<p style="margin-bottom: 6px; font-weight: 500;">'.e($postalAddress).'</p>'
+            : '';
+
         return '<div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b; text-align: center;">'
+            .$addressHtml
             .'<p>You are receiving this because you opted in. '
             .'<a href="'.e($unsubUrl).'" style="color: #64748b; text-decoration: underline;">Unsubscribe here</a>.</p></div>';
     }
 
     /** Insert the footer just before `</body>`, or append when there is none. */
-    public static function appendFooter(string $html, string $unsubUrl): string
+    public static function appendFooter(string $html, string $unsubUrl, ?string $postalAddress = null): string
     {
-        return self::appendHtml($html, self::footerHtml($unsubUrl));
+        return self::appendHtml($html, self::footerHtml($unsubUrl, $postalAddress));
     }
 
-    public static function appendTextFooter(string $text, string $unsubUrl): string
+    public static function appendTextFooter(string $text, string $unsubUrl, ?string $postalAddress = null): string
     {
-        return $text === '' ? $text : $text."\n\n---\nTo unsubscribe, visit: {$unsubUrl}";
+        if ($text === '') {
+            return $text;
+        }
+
+        $addressText = filled($postalAddress) ? "{$postalAddress}\n" : '';
+
+        return $text."\n\n---\n".$addressText."To unsubscribe, visit: {$unsubUrl}";
     }
 
     /** Splice a fragment into an HTML document at the safest available point. */

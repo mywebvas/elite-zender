@@ -22,6 +22,7 @@ class UpdateWorkspaceSettingsRequest extends FormRequest
             'workspace_name' => ['sometimes', 'string', 'min:2', 'max:120'],
             'timezone' => ['sometimes', 'string', Rule::in(DateTimeZone::listIdentifiers())],
             'reply_to' => ['sometimes', 'nullable', 'email:rfc', 'max:255'],
+            'postal_address' => ['sometimes', 'nullable', 'string', 'max:255'],
             // Drives the billing currency. It was read by
             // BillingService::currencyFor() and written by nothing, so every
             // workspace was invoiced in USD — which a Nigerian Paystack

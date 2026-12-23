@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Billing\PlanGate;
 use App\Http\Requests\StoreSmtpAccountRequest;
 use App\Models\SmtpAccount;
+use App\Services\DnsDiagnosticService;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
@@ -153,5 +155,29 @@ class SmtpAccountController extends Controller
         ])->save();
 
         return back()->with('success', "{$account->name} answered and accepted those credentials.");
+    }
+
+    /**
+     * Live DNS deliverability diagnostics for the relay's sending domain.
+     */
+    public function checkDns(string $id, DnsDiagnosticService $dnsService): JsonResponse
+    {
+        $account = SmtpAccount::findOrFail($id);
+        $this->authorize('view', $account);
+
+        $result = $dnsService->checkDomain($account->from_email);
+
+        if ($account->tenant !== null && ($result['spf']['valid'] || $result['dmarc']['valid'])) {
+            try {
+                app(\App\Services\AmbassadorService::class)->awardMilestone(
+                    $account->tenant,
+                    'first_relay_dns_verified',
+                );
+            } catch (Throwable) {
+                // Non-blocking milestone attempt
+            }
+        }
+
+        return response()->json($result);
     }
 }

@@ -95,3 +95,17 @@ it('logs the user out and forgets the session', function (): void {
     $this->assertGuest();
     $this->get('/dashboard')->assertRedirect('/login');
 });
+
+it('rejects registration with a disposable burner email domain', function (): void {
+    seedPlans();
+
+    $response = $this->post('/register', [
+        'name' => 'Bad Actor',
+        'email' => 'spammer@mailinator.com',
+        'password' => 'secret-password-123',
+        'password_confirmation' => 'secret-password-123',
+    ]);
+
+    $response->assertSessionHasErrors('email');
+    $this->assertDatabaseMissing('users', ['email' => 'spammer@mailinator.com']);
+});

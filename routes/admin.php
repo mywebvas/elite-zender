@@ -55,6 +55,12 @@ Route::prefix('admin')->name('admin.')->group(function (): void {
 
         Route::get('suppressions', [Admin\SuppressionController::class, 'index'])->name('suppressions.index');
 
+        // Reputation & TLS Metrics Dashboard (Phase 2-3)
+        Route::get('reputation', [Admin\ReputationDashboardController::class, 'index'])->name('reputation.index');
+        Route::get('reputation/{relay}/metrics', [Admin\ReputationDashboardController::class, 'relayMetrics'])->name('reputation.metrics');
+        Route::post('reputation/{relay}/reset-metrics', [Admin\ReputationDashboardController::class, 'resetMetrics'])->name('reputation.reset-metrics');
+        Route::post('reputation/{relay}/clear-tls', [Admin\ReputationDashboardController::class, 'clearTlsReports'])->name('reputation.clear-tls');
+
         // Impersonation is open to every active operator, including read-only
         // support — reproducing a bug report needs it.
         Route::post('users/{user}/impersonate', [Admin\ImpersonationController::class, 'start'])->name('impersonate');

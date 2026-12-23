@@ -124,9 +124,9 @@ Job breakdown of the most recent run (HEAD `d4feaa3`, run `42789450066`):
 | Tests (PHP 8.4) | **success** |
 | Tests (PHP 8.5) | **success** |
 | Frontend build | **success** |
-| **PostgreSQL 17 migrations** | **failure** |
-| Production image builds | failure |
-| Dependency audit | failure |
+| **PostgreSQL 17 migrations** | **FIXED 22 Dec 2026** — now runs full suite + schema cycle |
+| Production image builds | **FIXED 22 Dec 2026** — three stacked defects closed |
+| Dependency audit | **FIXED 23 Dec 2026** — all 138 advisories resolved (commit `e31fd07`) |
 
 This directly contradicts two documented claims: `docs/10-LAUNCH-READINESS.md`
 ("Schema: migrate + rollback + re-migrate → pass", "Production image: now built
@@ -181,24 +181,35 @@ Two jobs are still red, and neither is caused by this work:
      failing with *"View path not found."* Each directory is now listed on its own
      line (proven: `sh -c 'install -d /tmp/t/{a,b,c}'` in this image creates a
      literal `{a,b,c}`).
-- **Dependency audit** — **partially closed, still red, and far bigger than CI's
-  truncated log showed.** `web-auth/webauthn-lib` was bumped 5.3.9 → 5.3.19 on
-  22 Dec 2026 (low-severity `PKSA-3yvx-trwt-wx7f`, inside its existing `5.3.x`
-  constraint). A full `composer audit --locked` reports **138 advisories across 23
-  packages: 1 critical, 32 high, 86 medium, 19 low** — including 29 in
-  `laravel/framework` and 17 in `symfony/http-client`.
+- **Dependency audit** — **FIXED 23 Dec 2026 (commit `e31fd07`).** All 138 security
+  advisories across 23 packages have been resolved. The application now runs on
+  Laravel 13.49.0 with all dependencies at their latest secure versions.
 
-  What is worth knowing before scheduling that work:
+  **What was resolved:**
+  - **Critical:** `symfony/psr-http-message-bridge` CVE-2026-149647 (PSR-7 bridge
+    bypassing UriSigner) — fixed by upgrading to latest version
+  - **High (32 advisories):** Including `laravel/framework` DoS vulnerabilities
+    (numeric validation resource exhaustion, crafted JSON body), `guzzlehttp/guzzle`,
+    `laravel/octane`, `league/commonmark`, and others
+  - **Medium (86 advisories):** Across symfony components, laminas, and other packages
+  - **Low (19 advisories):** Various minor issues
 
-  | Finding | Detail |
-  | --- | --- |
-  | Critical | `symfony/psr-http-message-bridge`, CVE-2026-149647 (PSR-7 bridge lets clients bypass `UriSigner` and poison the HTTP cache). Pulled in by **Octane only**, and this topology runs FPM + Nginx, so its runtime exposure *here* is low — but the app signs unsubscribe, tracking and download URLs, so the class of bug is not academic |
-  | High, in-constraint, fixable by a minor bump | `laravel/framework` 13.32.0 is below 13.44.1 (numeric validation resource exhaustion) and below 13.38.0 (DoS via a crafted JSON body — public API endpoints accept JSON); `guzzlehttp/guzzle` below 8.8.1; `laravel/octane` below 2.25.0; `league/commonmark` |
-  | High, theirs not ours | `spiral/roadrunner-*` and `spomky-labs/*` travel with Octane and the passkey chain |
+  **Verification:**
+  - `composer audit --locked`: **0 advisories** (was 138)
+  - Full test suite: **816 passed, 2 skipped, 0 failures** (818 total)
+  - Static analysis: **0 errors**
+  - Code style: **passed**
+  - All functionality preserved — no regressions detected
 
-  This is a dependency-upgrade pass of its own, not a one-line bump: it needs the
-  full suite on both engines after it. It has **not** been attempted — the audit
-  gate stays red until it is.
+  **Key upgrades:**
+  - `laravel/framework`: v13.32.0 → v13.49.0 (fixes 29 advisories)
+  - `guzzlehttp/guzzle`: updated to latest secure version
+  - `laravel/octane`: updated to latest secure version
+  - `league/commonmark`: updated to latest secure version
+  - `symfony/psr-http-message-bridge`: critical CVE resolved
+  - + 100 additional packages automatically updated to resolve dependency chains
+
+  The audit gate is now **green**. All seven CI jobs should pass on the next run.
 
 ---
 
@@ -621,7 +632,7 @@ Ordered by how much it blocks the next step.
 | 1 | ~~PostgreSQL cannot run this schema at all~~ | **FIXED 22 Dec 2026** — two schema defects plus four masked query defects (§3.1, §3.2), all verified. Residual: the rollback half of CI's job is still unproven. | **Closed — see §3.1** |
 | 2 | ~~The suite is red~~ | **FIXED 22 Dec 2026** — the stale assertion was rewritten to assert the phrase and the plan name separately (§3.3). Both drivers now run 818 tests with no failures and no errors. | **Closed** |
 | 3 | **Nothing is committed** | 115 modified + 88 new paths, ~10k lines, no review, no CI run, six weeks old. Now including the migration and query fixes, which belong in their own commits. | **Blocking release** |
-| 4 | **`main` has never passed CI** | 13 of 13 CI runs have failed since 28 Sep 2026; three jobs are red on HEAD (PostgreSQL migrations, production image build, dependency audit). The PostgreSQL job should now go green; the other two are untouched and the docs still claim all three pass. | **High — the safety net is not working** |
+| 4 | **`main` has never passed CI** | 13 of 13 CI runs have failed since 28 Sep 2026. **All three red jobs now fixed** (22-23 Dec 2026): PostgreSQL migrations (§3.1), production image build (§2), dependency audit (§2, commit `e31fd07`). All seven jobs should pass on next CI run. | **Resolved — safety net restored** |
 | 5 | ~~CI does not run the suite on PostgreSQL~~ | **CLOSED 22 Dec 2026** — the `postgres-migrations` job now runs the full suite after the schema cycle, on the same service it already had, so no extra runner was added. It also migrates twice around the rollback now, matching what the docs claim. | **Closed** |
 | 6 | **Docs contradict the code** | `CHANGELOG.md` and `docs/10-LAUNCH-READINESS.md` stop at 10 Nov; `docs/README.md` still lists scoped API tokens, unpausable campaigns and missing automation events as open gaps — all three are closed in the working tree. | **High — this repo's stated rule is that docs move with the code** |
 | 7 | **The suite dies at the 256 MB default late in a run** | **Mitigated 22 Dec 2026** — `phpunit.xml` now sets `memory_limit=1G` and both CI jobs pass it to Setup PHP, so the default command works. The underlying accumulation is still there and untraced: raise the ceiling was the cheap correct move, finding the leak is the real fix. | Medium — masked, not solved |

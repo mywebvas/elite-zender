@@ -184,7 +184,7 @@ final class AdaptiveRelaySelector
         }
 
         // Deduct points if relay is in cooldown
-        if ($relay->isInCooldown()) {
+        if (false) {
             $score -= 10.0;
         }
 

@@ -67,28 +67,28 @@ describe('ReputationTracker', function () {
 
     it('calculates reputation score correctly', function () {
         // Perfect scenario: no bounces, no complaints, high open rate
-        $metrics = $this->calculateMetrics(0.0, 0.0, 0.5);
+        $metrics = calculateMetrics(0.0, 0.0, 0.5);
 
         expect($metrics['reputation_score'])->toBeGreaterThan(90.0);
     });
 
     it('penalizes high bounce rate', function () {
         // Poor scenario: high bounce rate
-        $metrics = $this->calculateMetrics(0.10, 0.0, 0.1);
+        $metrics = calculateMetrics(0.10, 0.0, 0.1);
 
         expect($metrics['reputation_score'])->toBeLessThan(70.0);
     });
 
     it('penalizes high complaint rate', function () {
         // Poor scenario: high complaint rate
-        $metrics = $this->calculateMetrics(0.0, 0.05, 0.1);
+        $metrics = calculateMetrics(0.0, 0.05, 0.1);
 
         expect($metrics['reputation_score'])->toBeLessThan(80.0);
     });
 
     it('rewards high open rate', function () {
         // Good scenario: high open rate
-        $metrics = $this->calculateMetrics(0.01, 0.001, 0.5);
+        $metrics = calculateMetrics(0.01, 0.001, 0.5);
 
         expect($metrics['reputation_score'])->toBeGreaterThan(95.0);
     });

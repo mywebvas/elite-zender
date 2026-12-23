@@ -23,7 +23,7 @@
     </p>
 
     @foreach ($content->lines as $line)
-        <p class="es-text" style="margin:0 0 18px 0; font-size:15px; line-height:25px; color:#334155;">{!! $line !!}</p>
+        <p class="es-text" style="margin:0 0 18px 0; font-size:15px; line-height:25px; color:#334155;">{{ $line }}</p>
     @endforeach
 
     @if ($content->facts !== [])
@@ -57,7 +57,7 @@
     @endif
 
     @foreach ($content->outro as $line)
-        <p class="es-muted" style="margin:0 0 14px 0; font-size:13px; line-height:21px; color:#64748b;">{!! $line !!}</p>
+        <p class="es-muted" style="margin:0 0 14px 0; font-size:13px; line-height:21px; color:#64748b;">{{ $line }}</p>
     @endforeach
 
     <hr class="es-rule" style="border:none; border-top:1px solid #e2e8f0; margin:26px 0 18px 0;">

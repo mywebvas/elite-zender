@@ -1,1 +1,1 @@
-{!! $content->toPlainText() !!}
+{{ $content->toPlainText() }}

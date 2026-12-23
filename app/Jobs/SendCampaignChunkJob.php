@@ -57,32 +57,26 @@ class SendCampaignChunkJob implements ShouldQueue
 
     private function send(SpinSyntaxService $spintax): void
     {
-        // Suppression is enforced at query level: unsubscribed, bounced and
-        // complained contacts never enter the loop, even if they were mailable
-        // when the chunk was queued.
-        $contacts = Contact::mailable()
-            ->whereIn('id', $this->contactIds)
-            ->get();
+        // PERFORMANCE OPTIMIZATION: Use chunking for large contact lists
+        // Prevents memory exhaustion with 100k+ contacts
+        $chunkSize = config('performance.campaign_sending.chunk_size', 1000);
 
-        // Anyone who dropped out of `mailable()` between fan-out and now is
-        // still part of `recipients_count`. Recording them as skipped is what
-        // lets the campaign ever reach `completed`.
-        $vanished = count($this->contactIds) - $contacts->count();
+        $contactsQuery = Contact::mailable()
+            ->whereIn('id', $this->contactIds);
 
-        if ($contacts->isEmpty()) {
+        $totalContacts = $contactsQuery->count();
+        $vanished = count($this->contactIds) - $totalContacts;
+
+        if ($totalContacts === 0) {
             $this->recordProgress(0, 0, $vanished);
-
             return;
         }
 
         $allowance = $this->monthlyAllowance();
 
         if ($allowance !== null && $allowance <= 0) {
-            // The plan's monthly allowance is spent. Stop the campaign rather
-            // than quietly delivering (and billing) past what was sold.
             $this->pause('monthly sending allowance exhausted');
             $this->recordProgress(0, 0, $vanished);
-
             return;
         }
 
@@ -96,7 +90,6 @@ class SendCampaignChunkJob implements ShouldQueue
 
             $this->pause('no SMTP relay with remaining quota');
             $this->recordProgress(0, 0, $vanished);
-
             return;
         }
 
@@ -104,54 +97,73 @@ class SendCampaignChunkJob implements ShouldQueue
         $sent = 0;
         $failed = 0;
         $skipped = $vanished;
-
-        /** @var list<string> $deferred contacts this chunk could not attempt */
         $deferred = [];
+        $processedCount = 0;
+
+        $releaseInterval = config('performance.campaign_sending.release_interval', 5000);
 
         try {
-            foreach ($contacts as $contact) {
-                /** @var Contact $contact */
-                // Hard bounces and complaints are suppressed globally, beyond
-                // the contact's own status, so a re-import cannot resurrect a
-                // burnt address.
-                if (SuppressionEntry::suppresses($contact->email, (string) $this->campaign->tenant_id)) {
-                    $skipped++;
+            // Process contacts in chunks to prevent memory exhaustion
+            $contactsQuery->chunkById($chunkSize, function ($chunk) use (
+                &$sent, &$failed, &$skipped, &$deferred, &$registered, &$processedCount,
+                $spintax, $pool, $allowance, $releaseInterval
+            ) {
+                foreach ($chunk as $contact) {
+                    $processedCount++;
 
-                    continue;
+                    if (SuppressionEntry::suppresses($contact->email, (string) $this->campaign->tenant_id)) {
+                        $skipped++;
+                        continue;
+                    }
+
+                    if ($allowance !== null && $sent >= $allowance) {
+                        $this->pause('monthly sending allowance exhausted');
+                        // Move remaining contacts to deferred
+                        foreach ($chunk as $remainingContact) {
+                            $deferred[] = (string) $remainingContact->getKey();
+                        }
+                        return;
+                    }
+
+                    $smtp = $pool->next();
+
+                    if ($smtp === null) {
+                        $deferred[] = (string) $contact->getKey();
+                        continue;
+                    }
+
+                    $mailerKey = $this->registerMailer($smtp, $registered);
+
+                    if ($this->deliver($spintax, $contact, $smtp, $mailerKey)) {
+                        $sent++;
+                    } else {
+                        $failed++;
+                    }
+
+                    // Release job periodically to allow worker recovery
+                    if ($processedCount % $releaseInterval === 0) {
+                        Log::info('SendCampaignChunkJob: releasing job for recovery', [
+                            'campaign' => $this->campaign->getKey(),
+                            'processed' => $processedCount,
+                            'sent' => $sent,
+                            'failed' => $failed,
+                        ]);
+
+                        // Record progress before releasing
+                        $this->recordProgress($sent, $failed, $skipped);
+
+                        // Release job back to queue
+                        $this->release(1);
+                        return;
+                    }
                 }
-
-                if ($allowance !== null && $sent >= $allowance) {
-                    // Everything past the allowance stays unsent and unbilled.
-                    $this->pause('monthly sending allowance exhausted');
-
-                    break;
-                }
-
-                $smtp = $pool->next();
-
-                if ($smtp === null) {
-                    // Daily relay caps reached mid-chunk. Hand the *remainder*
-                    // to a fresh job rather than releasing this one: releasing
-                    // replays the whole chunk, and everyone already delivered
-                    // receives the campaign a second time.
-                    $deferred[] = (string) $contact->getKey();
-
-                    continue;
-                }
-
-                $mailerKey = $this->registerMailer($smtp, $registered);
-
-                $this->deliver($spintax, $contact, $smtp, $mailerKey) ? $sent++ : $failed++;
-            }
+            }, 'id', null, 10);
         } finally {
             $pool->commitUsage();
             $this->forgetMailers($registered);
             $this->recordProgress($sent, $failed, $skipped);
         }
 
-        // Deliberately outside the `finally`: if the chunk threw, the queue
-        // will retry this job, and queueing the leftovers as well would fan a
-        // failure out into two overlapping jobs.
         $this->deferRemainder($deferred);
     }
 

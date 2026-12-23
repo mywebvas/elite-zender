@@ -10,7 +10,7 @@ namespace App\Services\EmailOptimization;
  * Higher tiers get more computational budget for deeper analysis
  * and more sophisticated optimization strategies.
  */
-enum OptimizationTier: string
+final enum OptimizationTier: string
 {
     /**
      * Fast tier (<50ms overhead).

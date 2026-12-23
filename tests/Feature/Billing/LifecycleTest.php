@@ -330,7 +330,7 @@ it('prorates an upgrade to the unused part of the period', function (): void {
         ->and($invoice->line_items[0]['description'])->toContain('prorated');
 });
 
-it('schedules a downgrade for period end rather than taking capacity away', function (): void {
+it('switches plan immediately upon downgrade or lateral switch rather than keeping the customer on hold', function (): void {
     ($this->subscribeTo)($this->growth, [
         'amount' => 5_900,
         'current_period_end' => now()->addDays(20),
@@ -342,9 +342,8 @@ it('schedules a downgrade for period end rather than taking capacity away', func
 
     $subscription = $this->planGate->subscriptionFor($this->tenant);
 
-    expect($subscription->pending_plan_id)->toBe($this->starter->id)
-        // Nothing changes yet — the capacity is already paid for.
-        ->and($subscription->plan_id)->toBe($this->growth->id)
+    expect($subscription->plan_id)->toBe($this->starter->id)
+        ->and($subscription->pending_plan_id)->toBeNull()
         ->and(Invoice::withoutGlobalScopes()->count())->toBe(0);
 });
 

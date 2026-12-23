@@ -55,7 +55,11 @@ it('explains a scheduled downgrade rather than silently changing the plan', func
 
     $this->get(route('billing.index'))
         ->assertOk()
-        ->assertSee('Scheduled: moving to Starter')
+        // The target plan is rendered inside a styled span, so the phrase and the
+        // plan name are asserted separately: the page must say the change is
+        // scheduled, and it must name where it is going.
+        ->assertSee('Scheduled: moving to')
+        ->assertSee('Starter')
         ->assertSee('Cancel scheduled change');
 });
 
@@ -115,6 +119,43 @@ it('labels the action on each plan card by what it will actually do', function (
     $html = $this->get(route('billing.index'))->assertOk()->getContent();
 
     expect($html)->toContain('Upgrade now')        // a more expensive plan
-        ->toContain('Switch at renewal')            // a cheaper one
+        ->toContain('Switch to Starter')            // a cheaper one (switches instantly)
         ->toContain('Your current plan');           // the one they are on
+});
+
+it('toggles ai_deliverability and ai_byok add-ons cleanly', function (): void {
+    // Activate AI deliverability
+    $this->post(route('billing.addon'), [
+        'addon' => 'ai_deliverability',
+        'active' => true,
+    ])->assertRedirect()->assertSessionHas('success');
+
+    $this->tenant->refresh();
+    expect(data_get($this->tenant->settings, 'addons.ai_deliverability.active'))->toBeTrue();
+
+    // Activate BYOK
+    $this->post(route('billing.addon'), [
+        'addon' => 'ai_byok',
+        'active' => true,
+    ])->assertRedirect()->assertSessionHas('success');
+
+    $this->tenant->refresh();
+    expect(data_get($this->tenant->settings, 'addons.ai_byok.active'))->toBeTrue();
+
+    // Deactivate BYOK
+    $this->post(route('billing.addon'), [
+        'addon' => 'ai_byok',
+        'active' => false,
+    ])->assertRedirect()->assertSessionHas('success');
+
+    $this->tenant->refresh();
+    expect(data_get($this->tenant->settings, 'addons.ai_byok.active'))->toBeFalse();
+});
+
+it('displays add-on cards and ai tier entitlements on billing page', function (): void {
+    $html = $this->get(route('billing.index'))->assertOk()->getContent();
+
+    expect($html)->toContain('AI Deliverability Copilot')
+        ->toContain('Bring Your Own Key (BYOK)')
+        ->toContain('Activate Add-on');
 });

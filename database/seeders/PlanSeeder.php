@@ -20,29 +20,38 @@ class PlanSeeder extends Seeder
         foreach ((array) config('billing.plans', []) as $definition) {
             $existing = Plan::query()->where('code', $definition['code'])->first();
 
-            $attributes = [
-                'name' => $definition['name'],
-                'description' => $definition['description'] ?? null,
-                'limits' => $definition['limits'] ?? null,
-                'sort_order' => $definition['sort_order'] ?? 0,
-                'is_active' => true,
-                'is_public' => true,
-            ];
-
             if ($existing === null) {
+                $features = $definition['features'] ?? null;
+
                 Plan::query()->create([
                     'code' => $definition['code'],
                     'price_ngn' => $definition['price']['NGN'] ?? null,
                     'price_usd' => $definition['price']['USD'] ?? null,
-                    ...$attributes,
+                    'name' => $definition['name'],
+                    'description' => $definition['description'] ?? null,
+                    'limits' => $definition['limits'] ?? null,
+                    'features' => $features === [] ? null : $features,
+                    'sort_order' => $definition['sort_order'] ?? 0,
+                    'is_active' => true,
+                    'is_public' => true,
                 ]);
 
                 continue;
             }
 
+            $features = array_merge($definition['features'] ?? [], $existing->features ?? []);
+
             // Prices are intentionally left alone: an operator may have changed
             // them deliberately, and a deploy must not silently undo that.
-            $existing->update($attributes);
+            $existing->update([
+                'name' => $definition['name'],
+                'description' => $definition['description'] ?? null,
+                'limits' => $definition['limits'] ?? null,
+                'features' => $features === [] ? null : $features,
+                'sort_order' => $definition['sort_order'] ?? 0,
+                'is_active' => true,
+                'is_public' => true,
+            ]);
         }
     }
 }

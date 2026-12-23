@@ -92,11 +92,16 @@ final class BillingService
      */
     public function preferredCurrencyFor(Tenant $tenant): string
     {
+        $explicitCurrency = $tenant->setting('currency');
+        if (is_string($explicitCurrency) && in_array(strtoupper($explicitCurrency), ['USD', 'NGN'], true)) {
+            return strtoupper($explicitCurrency);
+        }
+
         $country = strtoupper((string) $tenant->setting('country', ''));
 
         return in_array($country, (array) config('billing.ngn_countries', []), true)
             ? 'NGN'
-            : (string) config('billing.default_currency', 'USD');
+            : (string) \App\Platform\Settings::value('billing.default_currency', config('billing.default_currency', 'USD'));
     }
 
     /**
@@ -125,9 +130,9 @@ final class BillingService
                 'status' => Subscription::STATUS_TRIALING,
                 'currency' => $currency,
                 'amount' => $plan->priceFor($currency) ?? 0,
-                'trial_ends_at' => now()->addDays((int) config('billing.trial_days', 14)),
+                'trial_ends_at' => now()->addDays((int) \App\Platform\Settings::value('billing.trial_days', config('billing.trial_days', 14))),
                 'current_period_start' => now(),
-                'current_period_end' => now()->addDays((int) config('billing.trial_days', 14)),
+                'current_period_end' => now()->addDays((int) \App\Platform\Settings::value('billing.trial_days', config('billing.trial_days', 14))),
             ],
         );
     }
@@ -138,45 +143,84 @@ final class BillingService
      * Free plans switch immediately with no invoice; quoted (Enterprise) plans
      * cannot be self-served at all.
      */
-    public function invoiceForPlan(Tenant $tenant, Plan $plan): ?Invoice
+    public function invoiceForPlan(Tenant $tenant, Plan $plan, string $interval = 'monthly'): ?Invoice
     {
         $currency = $this->currencyFor($tenant);
-        $price = $plan->priceFor($currency);
+        $isYearly = in_array(strtolower($interval), ['yearly', 'annual', 'annually'], true);
+        $price = $isYearly ? $plan->annualPriceFor($currency) : $plan->priceFor($currency);
 
         if ($plan->isQuoteOnly()) {
             throw new RuntimeException('This plan is quoted — please contact sales.');
         }
 
         if ($price === null || $price === 0) {
-            $this->activate($tenant, $plan, $currency, gateway: null);
+            $this->activate($tenant, $plan, $currency, gateway: null, interval: $isYearly ? 'yearly' : 'monthly');
 
             return null;
         }
 
-        $invoice = DB::transaction(function () use ($tenant, $plan, $currency, $price): Invoice {
+        $invoice = DB::transaction(function () use ($tenant, $plan, $currency, $price, $isYearly): Invoice {
             $subscription = Subscription::withoutGlobalScopes()
                 ->firstWhere('tenant_id', $tenant->getKey());
 
-            return Invoice::withoutGlobalScopes()->create([
+            $availableCredit = strtoupper($currency) === 'USD'
+                ? (int) ($tenant->invoice_credit_usd ?? 0)
+                : (int) ($tenant->invoice_credit_ngn ?? 0);
+
+            $discountApplied = min($availableCredit, $price);
+            $finalTotal = max(0, $price - $discountApplied);
+
+            if ($discountApplied > 0) {
+                if (strtoupper($currency) === 'USD') {
+                    $tenant->forceFill([
+                        'invoice_credit_usd' => max(0, ((int) $tenant->invoice_credit_usd) - $discountApplied),
+                    ])->save();
+                } else {
+                    $tenant->forceFill([
+                        'invoice_credit_ngn' => max(0, ((int) $tenant->invoice_credit_ngn) - $discountApplied),
+                    ])->save();
+                }
+            }
+
+            $lineItems = [[
+                'description' => $isYearly ? "{$plan->name} plan — 1 year (Annual discount applied)" : "{$plan->name} plan — 1 month",
+                'quantity' => 1,
+                'unit_amount' => $price,
+                'amount' => $price,
+            ]];
+
+            if ($discountApplied > 0) {
+                $lineItems[] = [
+                    'description' => 'Ambassador / Referral Account Credit applied',
+                    'quantity' => 1,
+                    'unit_amount' => -$discountApplied,
+                    'amount' => -$discountApplied,
+                ];
+            }
+
+            $inv = Invoice::withoutGlobalScopes()->create([
                 'tenant_id' => $tenant->getKey(),
                 'subscription_id' => $subscription?->getKey(),
                 'plan_id' => $plan->getKey(),
                 'number' => Invoice::nextNumber(),
-                'status' => Invoice::STATUS_OPEN,
+                'status' => $finalTotal === 0 ? Invoice::STATUS_PAID : Invoice::STATUS_OPEN,
                 'currency' => $currency,
                 'subtotal' => $price,
                 'tax' => 0,
-                'total' => $price,
+                'total' => $finalTotal,
+                'amount_paid' => $finalTotal === 0 ? $price : 0,
+                'paid_at' => $finalTotal === 0 ? now() : null,
                 'period_start' => now(),
-                'period_end' => now()->addMonth(),
+                'period_end' => $isYearly ? now()->addYear() : now()->addMonth(),
                 'due_at' => now()->addDays(7),
-                'line_items' => [[
-                    'description' => "{$plan->name} plan — 1 month",
-                    'quantity' => 1,
-                    'unit_amount' => $price,
-                    'amount' => $price,
-                ]],
+                'line_items' => $lineItems,
             ]);
+
+            if ($finalTotal === 0) {
+                $this->activate($tenant, $plan, $currency, gateway: 'account_credit', interval: $isYearly ? 'yearly' : 'monthly');
+            }
+
+            return $inv;
         });
 
         $this->announceInvoice($tenant, $invoice);
@@ -405,27 +449,116 @@ final class BillingService
         $plan = Plan::find($invoice->plan_id);
 
         if ($tenant !== null && $plan !== null) {
-            $this->activate($tenant, $plan, $invoice->currency, $invoice->payments()->latest()->value('gateway'));
+            $isYearly = false;
+            if ($invoice->reason === Invoice::REASON_UPGRADE) {
+                $existingSub = Subscription::withoutGlobalScopes()->firstWhere('tenant_id', $tenant->getKey());
+                $isYearly = $existingSub !== null && $existingSub->interval === 'yearly';
+            } elseif ($invoice->period_start !== null && $invoice->period_end !== null) {
+                $days = $invoice->period_start->diffInDays($invoice->period_end);
+                $isYearly = $days > 60;
+            }
+
+            $this->activate(
+                $tenant,
+                $plan,
+                $invoice->currency,
+                $invoice->payments()->latest()->value('gateway'),
+                interval: $isYearly ? 'yearly' : 'monthly',
+            );
+        }
+
+        try {
+            app(\App\Services\AmbassadorService::class)->recordPaymentCommission($invoice);
+        } catch (Throwable $e) {
+            Log::warning('Failed recording ambassador commission: '.$e->getMessage());
         }
     }
 
     /** Move a workspace onto a plan for a fresh period. */
-    public function activate(Tenant $tenant, Plan $plan, string $currency, ?string $gateway): Subscription
+    public function activate(Tenant $tenant, Plan $plan, string $currency, ?string $gateway = null, string $interval = 'monthly'): Subscription
     {
-        return Subscription::withoutGlobalScopes()->updateOrCreate(
+        $isYearly = in_array(strtolower($interval), ['yearly', 'annual', 'annually'], true);
+        $amount = $isYearly ? ($plan->annualPriceFor($currency) ?? 0) : ($plan->priceFor($currency) ?? 0);
+
+        $subscription = Subscription::withoutGlobalScopes()->updateOrCreate(
             ['tenant_id' => $tenant->getKey()],
             [
                 'plan_id' => $plan->getKey(),
+                'pending_plan_id' => null,
+                'pending_plan_expires_at' => null,
+                'pending_plan_reasons' => null,
                 'status' => Subscription::STATUS_ACTIVE,
                 'currency' => $currency,
-                'amount' => $plan->priceFor($currency) ?? 0,
+                'amount' => $amount,
+                'interval' => $isYearly ? 'yearly' : 'monthly',
                 'current_period_start' => now(),
-                'current_period_end' => now()->addMonth(),
+                'current_period_end' => $isYearly ? now()->addYear() : now()->addMonth(),
                 'cancel_at' => null,
                 'canceled_at' => null,
                 'gateway' => $gateway,
             ],
         );
+
+        app(PlanGate::class)->flush();
+        \Illuminate\Support\Facades\Cache::forget($tenant->keyPrefix().'tenant_billing_notice');
+
+        return $subscription;
+    }
+
+    /**
+     * Detect in-flight campaigns, active automations, relay rotations, or quota overages
+     * that would be abruptly interrupted if downgraded immediately to $targetPlan.
+     *
+     * @return array{has_in_flight: bool, reasons: list<string>}
+     */
+    public function detectInFlightWorkload(Tenant $tenant, Plan $targetPlan): array
+    {
+        $reasons = [];
+
+        // 1. Active Ongoing Campaigns (STATUS_SENDING or STATUS_QUEUED)
+        $activeCampaigns = \App\Models\Campaign::withoutGlobalScopes()
+            ->where('tenant_id', $tenant->getKey())
+            ->whereIn('status', [\App\Models\Campaign::STATUS_SENDING, \App\Models\Campaign::STATUS_QUEUED])
+            ->get(['id', 'name', 'recipients_count', 'sent_count', 'status']);
+
+        if ($activeCampaigns->isNotEmpty()) {
+            foreach ($activeCampaigns as $c) {
+                $reasons[] = "Campaign '{$c->name}' is actively {$c->status} ({$c->sent_count}/{$c->recipients_count} sent).";
+            }
+        }
+
+        // 2. Active Subscriber Automation Sequences
+        $runningJourneys = \App\Models\ContactAutomation::withoutGlobalScopes()
+            ->where('tenant_id', $tenant->getKey())
+            ->where('status', \App\Models\ContactAutomation::STATUS_RUNNING)
+            ->count();
+
+        $targetAllowsAutomations = ($targetPlan->features['automations'] ?? false) || ((int) ($targetPlan->limits['automations_max'] ?? 0) > 0);
+        if ($runningJourneys > 0 && ! $targetAllowsAutomations) {
+            $reasons[] = "{$runningJourneys} subscriber automation journey(s) currently running in sequence.";
+        }
+
+        // 3. Monthly Send Limit Exceeded on Target Tier
+        $monthlyUsage = app(PlanGate::class)->usage($tenant, 'emails_per_month');
+        $targetLimit = $targetPlan->limit('emails_per_month');
+        if ($targetLimit !== null && $monthlyUsage > $targetLimit) {
+            $reasons[] = 'Current monthly sends ('.number_format($monthlyUsage).') exceed '.$targetPlan->name.' limit ('.number_format($targetLimit).').';
+        }
+
+        // 4. Active SMTP Sending Relays Exceed Target Limit
+        $activeRelays = \App\Models\SmtpAccount::withoutGlobalScopes()
+            ->where('tenant_id', $tenant->getKey())
+            ->whereNull('deleted_at')
+            ->count();
+        $targetRelayLimit = $targetPlan->limit('smtp_accounts');
+        if ($targetRelayLimit !== null && $activeRelays > $targetRelayLimit) {
+            $reasons[] = "{$activeRelays} active SMTP relays in pool; {$targetPlan->name} allows {$targetRelayLimit}.";
+        }
+
+        return [
+            'has_in_flight' => ! empty($reasons),
+            'reasons' => $reasons,
+        ];
     }
 
     /**
@@ -482,12 +615,12 @@ final class BillingService
      *
      * @return Invoice|null an invoice when money is owed now, otherwise null
      */
-    public function changePlan(Tenant $tenant, Plan $target): ?Invoice
+    public function changePlan(Tenant $tenant, Plan $target, string $interval = 'monthly', bool $force = false): ?Invoice
     {
         $subscription = Subscription::withoutGlobalScopes()->firstWhere('tenant_id', $tenant->getKey());
 
         if ($subscription === null) {
-            return $this->invoiceForPlan($tenant, $target);
+            return $this->invoiceForPlan($tenant, $target, $interval);
         }
 
         if ($target->isQuoteOnly()) {
@@ -496,17 +629,27 @@ final class BillingService
 
         $currency = $subscription->currency;
         $currentPrice = $subscription->amount;
-        $targetPrice = $target->priceFor($currency) ?? 0;
+        $isYearly = in_array(strtolower($interval), ['yearly', 'annual', 'annually'], true);
+        $targetPrice = $isYearly ? ($target->annualPriceFor($currency) ?? 0) : ($target->priceFor($currency) ?? 0);
 
-        // Same price, or moving to something cheaper: schedule it, do not bill.
+        // Same price, or moving to something cheaper (downgrade / lateral switch):
         if ($targetPrice <= $currentPrice) {
-            $subscription->forceFill([
-                'pending_plan_id' => $target->getKey() === $subscription->plan_id ? null : $target->getKey(),
-            ])->save();
+            if (! $force) {
+                $inFlight = $this->detectInFlightWorkload($tenant, $target);
 
-            if ($targetPrice === 0 && $currentPrice === 0) {
-                $this->activate($tenant, $target, $currency, $subscription->gateway);
+                if ($inFlight['has_in_flight']) {
+                    $holdHours = (int) \App\Platform\Settings::value('billing.downgrade_hold_hours', 24);
+                    $subscription->forceFill([
+                        'pending_plan_id' => $target->getKey(),
+                        'pending_plan_expires_at' => now()->addHours(max(1, $holdHours)),
+                        'pending_plan_reasons' => $inFlight['reasons'],
+                    ])->save();
+
+                    return null;
+                }
             }
+
+            $this->activate($tenant, $target, $currency, $subscription->gateway, interval: $interval);
 
             return null;
         }
@@ -514,9 +657,49 @@ final class BillingService
         $amount = $this->prorate($subscription, $targetPrice);
 
         if ($amount <= 0) {
-            $this->activate($tenant, $target, $currency, $subscription->gateway);
+            $this->activate($tenant, $target, $currency, $subscription->gateway, interval: $interval);
 
             return null;
+        }
+
+        // Apply available referral / ambassador account credits!
+        $availableCredit = strtoupper($currency) === 'USD'
+            ? (int) ($tenant->invoice_credit_usd ?? 0)
+            : (int) ($tenant->invoice_credit_ngn ?? 0);
+
+        $discountApplied = min($availableCredit, $amount);
+        $finalTotal = max(0, $amount - $discountApplied);
+
+        if ($discountApplied > 0) {
+            if (strtoupper($currency) === 'USD') {
+                $tenant->forceFill([
+                    'invoice_credit_usd' => max(0, ((int) $tenant->invoice_credit_usd) - $discountApplied),
+                ])->save();
+            } else {
+                $tenant->forceFill([
+                    'invoice_credit_ngn' => max(0, ((int) $tenant->invoice_credit_ngn) - $discountApplied),
+                ])->save();
+            }
+        }
+
+        $lineItems = [[
+            'description' => sprintf(
+                'Upgrade to %s — prorated for the remaining %d day(s) of this period',
+                $target->name,
+                $this->daysRemaining($subscription),
+            ),
+            'quantity' => 1,
+            'unit_amount' => $amount,
+            'amount' => $amount,
+        ]];
+
+        if ($discountApplied > 0) {
+            $lineItems[] = [
+                'description' => 'Ambassador / Referral Account Credit applied',
+                'quantity' => 1,
+                'unit_amount' => -$discountApplied,
+                'amount' => -$discountApplied,
+            ];
         }
 
         $invoice = DB::transaction(fn (): Invoice => Invoice::withoutGlobalScopes()->create([
@@ -524,26 +707,25 @@ final class BillingService
             'subscription_id' => $subscription->getKey(),
             'plan_id' => $target->getKey(),
             'number' => Invoice::nextNumber(),
-            'status' => Invoice::STATUS_OPEN,
+            'status' => $finalTotal === 0 ? Invoice::STATUS_PAID : Invoice::STATUS_OPEN,
             'reason' => Invoice::REASON_UPGRADE,
             'currency' => $currency,
             'subtotal' => $amount,
             'tax' => 0,
-            'total' => $amount,
+            'total' => $finalTotal,
+            'amount_paid' => $finalTotal === 0 ? $amount : 0,
+            'paid_at' => $finalTotal === 0 ? now() : null,
             'period_start' => now(),
-            'period_end' => $subscription->current_period_end ?? now()->addMonth(),
+            'period_end' => $subscription->current_period_end ?? ($isYearly ? now()->addYear() : now()->addMonth()),
             'due_at' => now()->addDays(3),
-            'line_items' => [[
-                'description' => sprintf(
-                    'Upgrade to %s — prorated for the remaining %d day(s) of this period',
-                    $target->name,
-                    $this->daysRemaining($subscription),
-                ),
-                'quantity' => 1,
-                'unit_amount' => $amount,
-                'amount' => $amount,
-            ]],
+            'line_items' => $lineItems,
         ]));
+
+        if ($finalTotal === 0) {
+            $this->activate($tenant, $target, $currency, gateway: 'account_credit', interval: $interval);
+
+            return null;
+        }
 
         $this->announceInvoice($tenant, $invoice);
 

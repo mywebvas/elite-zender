@@ -44,6 +44,27 @@ class PlanController extends Controller
             'limits.emails_per_month' => ['nullable', 'integer', 'min:0'],
             'limits.smtp_accounts' => ['nullable', 'integer', 'min:0'],
             'limits.users' => ['nullable', 'integer', 'min:0'],
+            'limits.automations_max' => ['nullable', 'integer', 'min:0'],
+            'limits.automation_steps_max' => ['nullable', 'integer', 'min:0'],
+            'limits.webhooks_max' => ['nullable', 'integer', 'min:0'],
+            'limits.lead_forms_max' => ['nullable', 'integer', 'min:0'],
+            'limits.api_tokens_max' => ['nullable', 'integer', 'min:0'],
+            'limits.csv_max_rows' => ['nullable', 'integer', 'min:0'],
+            'limits.tracking_domains_max' => ['nullable', 'integer', 'min:0'],
+            'limits.ai_optimizations_monthly' => ['nullable', 'integer', 'min:0'],
+            'limits.ai_optimizations_per_campaign' => ['nullable', 'integer', 'min:0'],
+            'features.ai_deliverability' => ['nullable', 'boolean'],
+            'features.ai_level' => ['nullable', 'string', 'in:none,low,medium,high,extra_high,unlimited'],
+            'features.ai_byok' => ['nullable', 'boolean'],
+            'features.automation_webhooks' => ['nullable', 'boolean'],
+            'features.white_label_forms' => ['nullable', 'boolean'],
+            'features.smtp_smart_routing' => ['nullable', 'boolean'],
+            'features.smtp_warmup_schedules' => ['nullable', 'boolean'],
+            'features.imap_bounce_listener' => ['nullable', 'boolean'],
+            'features.mpp_filtering' => ['nullable', 'boolean'],
+            'features.annual_discount_percent' => ['nullable', 'integer', 'min:0', 'max:90'],
+            'features.annual_price_usd' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
+            'features.annual_price_ngn' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
             'is_active' => ['nullable', 'boolean'],
             'is_public' => ['nullable', 'boolean'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
@@ -56,9 +77,31 @@ class PlanController extends Controller
             static fn ($value) => $value !== null && $value !== '',
         );
 
+        $features = $plan->features ?? [];
+        $aiEnabled = $request->boolean('features.ai_deliverability');
+        $features['ai_deliverability'] = $aiEnabled;
+        $features['ai_level'] = $aiEnabled ? (string) ($request->input('features.ai_level') ?: 'medium') : 'none';
+        $features['ai_byok'] = $request->boolean('features.ai_byok');
+        $features['automation_webhooks'] = $request->boolean('features.automation_webhooks');
+        $features['white_label_forms'] = $request->boolean('features.white_label_forms');
+        $features['smtp_smart_routing'] = $request->boolean('features.smtp_smart_routing');
+        $features['smtp_warmup_schedules'] = $request->boolean('features.smtp_warmup_schedules');
+        $features['imap_bounce_listener'] = $request->boolean('features.imap_bounce_listener');
+        $features['mpp_filtering'] = $request->boolean('features.mpp_filtering');
+
+        $discount = $request->input('features.annual_discount_percent');
+        $features['annual_discount_percent'] = ($discount !== null && $discount !== '') ? (int) $discount : 20;
+
+        $annualUsd = $request->input('features.annual_price_usd');
+        $features['annual_price_usd'] = ($annualUsd !== null && $annualUsd !== '') ? (int) $annualUsd : null;
+
+        $annualNgn = $request->input('features.annual_price_ngn');
+        $features['annual_price_ngn'] = ($annualNgn !== null && $annualNgn !== '') ? (int) $annualNgn : null;
+
         $plan->update([
             ...$validated,
             'limits' => $limits === [] ? null : $limits,
+            'features' => $features,
             'is_active' => $request->boolean('is_active'),
             'is_public' => $request->boolean('is_public'),
         ]);
@@ -94,17 +137,62 @@ class PlanController extends Controller
             'limits.emails_per_month' => ['nullable', 'integer', 'min:0'],
             'limits.smtp_accounts' => ['nullable', 'integer', 'min:0'],
             'limits.users' => ['nullable', 'integer', 'min:0'],
+            'limits.automations_max' => ['nullable', 'integer', 'min:0'],
+            'limits.automation_steps_max' => ['nullable', 'integer', 'min:0'],
+            'limits.webhooks_max' => ['nullable', 'integer', 'min:0'],
+            'limits.lead_forms_max' => ['nullable', 'integer', 'min:0'],
+            'limits.api_tokens_max' => ['nullable', 'integer', 'min:0'],
+            'limits.csv_max_rows' => ['nullable', 'integer', 'min:0'],
+            'limits.tracking_domains_max' => ['nullable', 'integer', 'min:0'],
+            'limits.ai_optimizations_monthly' => ['nullable', 'integer', 'min:0'],
+            'limits.ai_optimizations_per_campaign' => ['nullable', 'integer', 'min:0'],
+            'features.ai_deliverability' => ['nullable', 'boolean'],
+            'features.ai_level' => ['nullable', 'string', 'in:none,low,medium,high,extra_high,unlimited'],
+            'features.ai_byok' => ['nullable', 'boolean'],
+            'features.automation_webhooks' => ['nullable', 'boolean'],
+            'features.white_label_forms' => ['nullable', 'boolean'],
+            'features.smtp_smart_routing' => ['nullable', 'boolean'],
+            'features.smtp_warmup_schedules' => ['nullable', 'boolean'],
+            'features.imap_bounce_listener' => ['nullable', 'boolean'],
+            'features.mpp_filtering' => ['nullable', 'boolean'],
+            'features.annual_discount_percent' => ['nullable', 'integer', 'min:0', 'max:90'],
+            'features.annual_price_usd' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
+            'features.annual_price_ngn' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
         ], [
             'code.regex' => 'Use lowercase letters, numbers, dashes and underscores only.',
         ]);
 
         $limits = array_filter($validated['limits'] ?? [], static fn ($v) => $v !== null && $v !== '');
+        $aiEnabled = $request->boolean('features.ai_deliverability');
+
+        $discount = $request->input('features.annual_discount_percent');
+        $annualDiscount = ($discount !== null && $discount !== '') ? (int) $discount : 20;
+
+        $annualUsd = $request->input('features.annual_price_usd');
+        $annualPriceUsd = ($annualUsd !== null && $annualUsd !== '') ? (int) $annualUsd : null;
+
+        $annualNgn = $request->input('features.annual_price_ngn');
+        $annualPriceNgn = ($annualNgn !== null && $annualNgn !== '') ? (int) $annualNgn : null;
 
         /** @var Plan $plan */
         $plan = Plan::query()->create([
             ...$validated,
             'limits' => $limits === [] ? null : $limits,
+            'features' => [
+                'ai_deliverability' => $aiEnabled,
+                'ai_level' => $aiEnabled ? (string) ($request->input('features.ai_level') ?: 'medium') : 'none',
+                'ai_byok' => $request->boolean('features.ai_byok'),
+                'automation_webhooks' => $request->boolean('features.automation_webhooks'),
+                'white_label_forms' => $request->boolean('features.white_label_forms'),
+                'smtp_smart_routing' => $request->boolean('features.smtp_smart_routing'),
+                'smtp_warmup_schedules' => $request->boolean('features.smtp_warmup_schedules'),
+                'imap_bounce_listener' => $request->boolean('features.imap_bounce_listener'),
+                'mpp_filtering' => $request->boolean('features.mpp_filtering'),
+                'annual_discount_percent' => $annualDiscount,
+                'annual_price_usd' => $annualPriceUsd,
+                'annual_price_ngn' => $annualPriceNgn,
+            ],
             'is_active' => true,
             // Private until an operator deliberately publishes it.
             'is_public' => false,

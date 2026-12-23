@@ -7,6 +7,7 @@ use App\Models\SmtpAccount;
 use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -74,14 +75,43 @@ final class PlanGate
         }
 
         $max = $this->limitFor($tenant, $limit);
-        $label = str_replace('_', ' ', $limit);
 
-        return "Your plan allows {$max} {$label}. Upgrade to add more.";
+        $labels = [
+            'contacts' => 'contacts',
+            'smtp_accounts' => 'sending relays',
+            'users' => 'team members',
+            'emails_per_month' => 'emails this month',
+            'automations_max' => 'active automations',
+            'automation_steps_max' => 'steps per automation',
+            'webhooks_max' => 'webhook endpoints',
+            'lead_forms_max' => 'lead capture forms',
+            'api_tokens_max' => 'API access tokens',
+            'csv_max_rows' => 'CSV rows per import',
+            'tracking_domains_max' => 'custom tracking domains',
+        ];
+
+        $label = $labels[$limit] ?? str_replace('_', ' ', $limit);
+
+        if ($max === 0) {
+            return "Your current plan does not include {$label}. Upgrade your plan to unlock this capability.";
+        }
+
+        return "Your plan allows up to {$max} {$label}. Upgrade to expand this limit.";
     }
 
     public function limitFor(Tenant $tenant, string $limit): ?int
     {
-        return $this->planFor($tenant)?->limit($limit);
+        $base = $this->planFor($tenant)?->limit($limit);
+
+        if ($base === null) {
+            return null;
+        }
+
+        if ($limit === 'emails_per_month') {
+            return $base + (int) ($tenant->bonus_emails_per_month ?? 0);
+        }
+
+        return $base;
     }
 
     public function usage(Tenant $tenant, string $limit): int
@@ -91,8 +121,50 @@ final class PlanGate
             'smtp_accounts' => SmtpAccount::withoutGlobalScopes()->where('tenant_id', $tenant->getKey())->whereNull('deleted_at')->count(),
             'users' => User::withoutGlobalScopes()->where('tenant_id', $tenant->getKey())->count(),
             'emails_per_month' => $this->monthlyEmails($tenant),
+            'automations_max' => \App\Models\Automation::withoutGlobalScopes()->where('tenant_id', $tenant->getKey())->where('is_active', true)->whereNull('deleted_at')->count(),
+            'webhooks_max' => \App\Models\WebhookEndpoint::withoutGlobalScopes()->where('tenant_id', $tenant->getKey())->count(),
+            'lead_forms_max' => \App\Models\LeadCaptureForm::withoutGlobalScopes()->where('tenant_id', $tenant->getKey())->count(),
+            'api_tokens_max' => (int) DB::table('personal_access_tokens')
+                ->join('users', 'personal_access_tokens.tokenable_id', '=', 'users.id')
+                ->where('users.tenant_id', $tenant->getKey())
+                ->count(),
             default => 0,
         };
+    }
+
+    public function hasFeature(Tenant $tenant, string $feature): bool
+    {
+        return (bool) ($this->planFor($tenant)?->hasFeature($feature) ?? false);
+    }
+
+    public function canCreateAutomation(Tenant $tenant): bool
+    {
+        return $this->allows($tenant, 'automations_max');
+    }
+
+    public function canCreateWebhook(Tenant $tenant): bool
+    {
+        return $this->allows($tenant, 'webhooks_max');
+    }
+
+    public function canCreateLeadForm(Tenant $tenant): bool
+    {
+        return $this->allows($tenant, 'lead_forms_max');
+    }
+
+    public function canCreateApiToken(Tenant $tenant): bool
+    {
+        return $this->allows($tenant, 'api_tokens_max');
+    }
+
+    public function maxAutomationSteps(Tenant $tenant): ?int
+    {
+        return $this->limitFor($tenant, 'automation_steps_max');
+    }
+
+    public function maxCsvImportRows(Tenant $tenant): ?int
+    {
+        return $this->limitFor($tenant, 'csv_max_rows');
     }
 
     /**
@@ -293,6 +365,241 @@ final class PlanGate
         // No subscription yet: fall back to the free tier's limits rather than
         // granting unlimited access by accident.
         return \App\Models\Plan::query()->where('code', 'free')->first();
+    }
+
+    /**
+     * Determine if a tenant is entitled to use the AI Deliverability Copilot.
+     *
+     * Permitted if:
+     *  1. Included in their active Plan tier (`features.ai_deliverability === true`), OR
+     *  2. Workspace has an active paid add-on (`settings.addons.ai_deliverability.active === true`), OR
+     *  3. Workspace is permitted to use BYOK and has configured their OpenRouter API key.
+     */
+    public function canUseAiDeliverability(Tenant $tenant): bool
+    {
+        // 0. Bonus AI checks earned via milestones/gamification
+        if ((int) ($tenant->bonus_ai_checks ?? 0) > 0) {
+            return true;
+        }
+
+        // 1. Plan-level feature entitlement
+        $plan = $this->planFor($tenant);
+        if (($plan?->features['ai_deliverability'] ?? false) === true) {
+            return true;
+        }
+
+        // 2. Active Add-on subscription
+        if ($this->hasActiveAddon($tenant, 'ai_deliverability')) {
+            return true;
+        }
+
+        // 3. BYOK (Bring Your Own Key) exemption (only if BYOK is permitted via plan or add-on)
+        if ($this->canUseByok($tenant) && filled($tenant->setting('ai.openrouter_api_key'))) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether this tenant is allowed to use BYOK (Bring Your Own Key).
+     */
+    public function canUseByok(Tenant $tenant): bool
+    {
+        if (! (bool) \App\Platform\Settings::value('ai.byok.enabled', true)) {
+            return false;
+        }
+
+        $plan = $this->planFor($tenant);
+        if (($plan?->features['ai_byok'] ?? false) === true) {
+            return true;
+        }
+
+        if ($this->hasActiveAddon($tenant, 'ai_byok')) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Get the AI tier level for a tenant: 'none', 'low', 'medium', 'high', 'extra_high', 'unlimited', or 'byok'.
+     */
+    public function aiLevelFor(Tenant $tenant): string
+    {
+        if ($this->canUseByok($tenant) && filled($tenant->setting('ai.openrouter_api_key'))) {
+            return 'byok';
+        }
+
+        $plan = $this->planFor($tenant);
+        if (($plan?->features['ai_deliverability'] ?? false) === true) {
+            return (string) ($plan->features['ai_level'] ?? 'medium');
+        }
+
+        if ($this->hasActiveAddon($tenant, 'ai_deliverability')) {
+            return (string) \App\Platform\Settings::value('ai.addon.default_level', 'medium');
+        }
+
+        return 'none';
+    }
+
+    /**
+     * Get monthly AI optimization limit (null = unlimited).
+     */
+    public function aiMonthlyLimit(Tenant $tenant): ?int
+    {
+        $level = $this->aiLevelFor($tenant);
+        if ($level === 'byok' || $level === 'unlimited') {
+            return null;
+        }
+
+        $baseLimit = match ($level) {
+            'low' => 10,
+            'medium' => 50,
+            'high' => 200,
+            'extra_high' => 1000,
+            'none' => 0,
+            default => 50,
+        };
+
+        $plan = $this->planFor($tenant);
+        if ($plan !== null && array_key_exists('ai_optimizations_monthly', $plan->limits ?? [])) {
+            $val = $plan->limits['ai_optimizations_monthly'];
+            $baseLimit = $val === null ? null : (int) $val;
+        }
+
+        if ($baseLimit === null) {
+            return null;
+        }
+
+        return $baseLimit + (int) ($tenant->bonus_ai_checks ?? 0);
+    }
+
+    /**
+     * Get per-campaign AI optimization limit (null = unlimited).
+     */
+    public function aiCampaignLimit(Tenant $tenant): ?int
+    {
+        $level = $this->aiLevelFor($tenant);
+        if ($level === 'byok' || $level === 'unlimited') {
+            return null;
+        }
+
+        $plan = $this->planFor($tenant);
+        if ($plan !== null && array_key_exists('ai_optimizations_per_campaign', $plan->limits ?? [])) {
+            $val = $plan->limits['ai_optimizations_per_campaign'];
+
+            return $val === null ? null : (int) $val;
+        }
+
+        return match ($level) {
+            'low' => 1,
+            'medium' => 3,
+            'high' => 10,
+            'extra_high' => 50,
+            'none' => 0,
+            default => 3,
+        };
+    }
+
+    /**
+     * Get current month's used count for this tenant.
+     */
+    public function aiMonthlyUsed(Tenant $tenant): int
+    {
+        $cacheKey = $tenant->keyPrefix().'ai_monthly:'.now()->format('Y_m');
+
+        return (int) Cache::get($cacheKey, 0);
+    }
+
+    /**
+     * Get campaign optimizations used for a specific campaign draft.
+     */
+    public function aiCampaignUsed(Tenant $tenant, ?string $campaignId = null): int
+    {
+        if ($campaignId === null || $campaignId === '') {
+            return 0;
+        }
+
+        $cacheKey = $tenant->keyPrefix().'ai_campaign:'.$campaignId;
+
+        return (int) Cache::get($cacheKey, 0);
+    }
+
+    /**
+     * Record an AI optimization execution against quotas.
+     */
+    public function recordAiOptimization(Tenant $tenant, ?string $campaignId = null): void
+    {
+        $monthlyKey = $tenant->keyPrefix().'ai_monthly:'.now()->format('Y_m');
+        Cache::increment($monthlyKey);
+        // Ensure TTL covers the billing cycle + buffer (60 days)
+        Cache::put($monthlyKey, Cache::get($monthlyKey), now()->addDays(60));
+
+        if ($campaignId !== null && $campaignId !== '') {
+            $campaignKey = $tenant->keyPrefix().'ai_campaign:'.$campaignId;
+            Cache::increment($campaignKey);
+            Cache::put($campaignKey, Cache::get($campaignKey), now()->addDays(30));
+        }
+    }
+
+    /**
+     * Check if tenant is blocked from using AI due to monthly or per-campaign quotas.
+     * Returns null if allowed, or human-friendly explanation if blocked.
+     */
+    public function checkAiQuota(Tenant $tenant, ?string $campaignId = null): ?string
+    {
+        $level = $this->aiLevelFor($tenant);
+        if ($level === 'byok' || $level === 'unlimited') {
+            return null; // Unlimited runs
+        }
+
+        // 1. Check monthly quota
+        $monthlyLimit = $this->aiMonthlyLimit($tenant);
+        if ($monthlyLimit !== null) {
+            $monthlyUsed = $this->aiMonthlyUsed($tenant);
+            if ($monthlyUsed >= $monthlyLimit) {
+                return "Monthly AI optimization quota reached ({$monthlyUsed}/{$monthlyLimit}). Upgrade your plan tier to get more AI optimizations.";
+            }
+        }
+
+        // 2. Check per-campaign quota
+        if ($campaignId !== null && $campaignId !== '') {
+            $campaignLimit = $this->aiCampaignLimit($tenant);
+            if ($campaignLimit !== null) {
+                $campaignUsed = $this->aiCampaignUsed($tenant, $campaignId);
+                if ($campaignUsed >= $campaignLimit) {
+                    $tierLabel = ucfirst($level);
+
+                    return "You have reached the limit of {$campaignLimit} AI optimization".($campaignLimit > 1 ? 's' : '')." per campaign on the {$tierLabel} tier. Upgrade your plan tier for more runs per campaign.";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Check if a tenant has an active paid add-on.
+     */
+    public function hasActiveAddon(Tenant $tenant, string $addon): bool
+    {
+        $addonData = $tenant->setting("addons.{$addon}");
+
+        if (! is_array($addonData)) {
+            return false;
+        }
+
+        if (! ($addonData['active'] ?? false)) {
+            return false;
+        }
+
+        $expiresAt = $addonData['expires_at'] ?? null;
+        if ($expiresAt !== null && now()->greaterThan($expiresAt)) {
+            return false;
+        }
+
+        return true;
     }
 
     private function monthlyEmails(Tenant $tenant): int

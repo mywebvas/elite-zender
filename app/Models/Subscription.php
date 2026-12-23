@@ -60,7 +60,8 @@ class Subscription extends Model
 
     /** @var list<string> */
     protected $fillable = [
-        'tenant_id', 'plan_id', 'pending_plan_id', 'status', 'currency', 'amount', 'interval',
+        'tenant_id', 'plan_id', 'pending_plan_id', 'pending_plan_expires_at', 'pending_plan_reasons',
+        'status', 'currency', 'amount', 'interval',
         'trial_ends_at', 'current_period_start', 'current_period_end',
         'cancel_at', 'canceled_at', 'cancellation_reason', 'cancellation_feedback',
         'downgraded_at', 'gateway', 'gateway_ref',
@@ -86,6 +87,11 @@ class Subscription extends Model
 
         static::saved($flush);
         static::deleted($flush);
+    }
+
+    public function hasInFlightHold(): bool
+    {
+        return $this->pending_plan_id !== null && $this->pending_plan_expires_at !== null;
     }
 
     /** @return BelongsTo<Plan, $this> */
@@ -206,6 +212,8 @@ class Subscription extends Model
         return [
             'amount' => 'integer',
             'trial_ends_at' => 'datetime',
+            'pending_plan_expires_at' => 'datetime',
+            'pending_plan_reasons' => 'array',
             'current_period_start' => 'datetime',
             'current_period_end' => 'datetime',
             'cancel_at' => 'datetime',

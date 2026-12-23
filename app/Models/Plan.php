@@ -56,6 +56,55 @@ class Plan extends Model
     }
 
     /**
+     * Annual discount percentage configured for this plan (default: 20%).
+     */
+    public function annualDiscountPercent(): int
+    {
+        return (int) (($this->features ?? [])['annual_discount_percent'] ?? 20);
+    }
+
+    /**
+     * Price in minor units for an annual subscription (12 months with discount applied or explicit rate).
+     */
+    public function annualPriceFor(string $currency): ?int
+    {
+        $currencyKey = 'annual_price_'.strtolower($currency);
+        $explicit = ($this->features ?? [])[$currencyKey] ?? null;
+
+        if ($explicit !== null && $explicit !== '') {
+            return (int) $explicit;
+        }
+
+        $monthly = $this->priceFor($currency);
+
+        if ($monthly === null) {
+            return null;
+        }
+
+        if ($monthly === 0) {
+            return 0;
+        }
+
+        $discount = $this->annualDiscountPercent();
+
+        return (int) round($monthly * 12 * (1 - ($discount / 100)));
+    }
+
+    /**
+     * Monthly equivalent price in minor units when billed annually or monthly.
+     */
+    public function monthlyEquivalentFor(string $currency, string $interval = 'monthly'): ?int
+    {
+        if (in_array(strtolower($interval), ['yearly', 'annual', 'annually'], true)) {
+            $annual = $this->annualPriceFor($currency);
+
+            return $annual === null ? null : (int) round($annual / 12);
+        }
+
+        return $this->priceFor($currency);
+    }
+
+    /**
      * A limit value. `null` means unlimited — callers must distinguish that
      * from 0, which means "none allowed".
      */
@@ -94,6 +143,99 @@ class Plan extends Model
         $query->where('is_public', true)->where('is_active', true);
 
         return $query;
+    }
+
+    /**
+     * Check if a feature is enabled for this plan.
+     */
+    public function hasFeature(string $feature): bool
+    {
+        return (bool) ($this->features[$feature] ?? false);
+    }
+
+    /**
+     * AI tier level configured for this plan ('none', 'low', 'medium', 'high', 'extra_high', 'unlimited').
+     */
+    public function aiLevel(): string
+    {
+        if (! $this->hasFeature('ai_deliverability')) {
+            return 'none';
+        }
+
+        return (string) (($this->features ?? [])['ai_level'] ?? 'medium');
+    }
+
+    /**
+     * Whether this plan allows BYOK (Bring Your Own Key).
+     */
+    public function allowsByok(): bool
+    {
+        return (bool) (($this->features ?? [])['ai_byok'] ?? false);
+    }
+
+    public function automationsMax(): ?int
+    {
+        return $this->limit('automations_max');
+    }
+
+    public function automationStepsMax(): ?int
+    {
+        return $this->limit('automation_steps_max');
+    }
+
+    public function webhooksMax(): ?int
+    {
+        return $this->limit('webhooks_max');
+    }
+
+    public function apiTokensMax(): ?int
+    {
+        return $this->limit('api_tokens_max');
+    }
+
+    public function leadFormsMax(): ?int
+    {
+        return $this->limit('lead_forms_max');
+    }
+
+    public function csvMaxRows(): ?int
+    {
+        return $this->limit('csv_max_rows');
+    }
+
+    public function trackingDomainsMax(): ?int
+    {
+        return $this->limit('tracking_domains_max');
+    }
+
+    public function allowsAutomationWebhooks(): bool
+    {
+        return $this->hasFeature('automation_webhooks');
+    }
+
+    public function allowsWhiteLabel(): bool
+    {
+        return $this->hasFeature('white_label_forms');
+    }
+
+    public function allowsSmtpSmartRouting(): bool
+    {
+        return $this->hasFeature('smtp_smart_routing');
+    }
+
+    public function allowsSmtpWarmup(): bool
+    {
+        return $this->hasFeature('smtp_warmup_schedules');
+    }
+
+    public function allowsImapBounceListener(): bool
+    {
+        return $this->hasFeature('imap_bounce_listener');
+    }
+
+    public function allowsMppFiltering(): bool
+    {
+        return $this->hasFeature('mpp_filtering');
     }
 
     /** @return array<string, string> */

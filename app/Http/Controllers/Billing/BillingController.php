@@ -22,9 +22,18 @@ class BillingController extends Controller
         private readonly PlanGate $planGate,
     ) {}
 
-    public function index(): View
+    public function index(Request $request): View
     {
         $tenant = $this->tenant();
+
+        if ($request->has('currency')) {
+            $switchCurrency = strtoupper((string) $request->query('currency'));
+            if (in_array($switchCurrency, ['USD', 'NGN'], true)) {
+                $settings = $tenant->settings ?? [];
+                $settings['currency'] = $switchCurrency;
+                $tenant->forceFill(['settings' => $settings])->save();
+            }
+        }
 
         $currency = $this->billing->currencyFor($tenant);
 
@@ -52,20 +61,33 @@ class BillingController extends Controller
 
         $validated = $request->validate([
             'plan' => ['required', 'string', 'exists:plans,code'],
+            'currency' => ['nullable', 'string', 'in:USD,NGN,usd,ngn'],
+            'interval' => ['nullable', 'string', 'in:monthly,yearly,annual,annually'],
+            'force' => ['nullable', 'boolean'],
         ]);
 
-        $plan = Plan::active()->where('code', $validated['plan'])->firstOrFail();
         $tenant = $this->tenant();
+        $interval = in_array(strtolower((string) ($validated['interval'] ?? 'monthly')), ['yearly', 'annual', 'annually'], true) ? 'yearly' : 'monthly';
+        $force = $request->boolean('force', false);
+
+        if (! empty($validated['currency'])) {
+            $switchCurrency = strtoupper((string) $validated['currency']);
+            $settings = $tenant->settings ?? [];
+            $settings['currency'] = $switchCurrency;
+            $tenant->forceFill(['settings' => $settings])->save();
+        }
+
+        $plan = Plan::active()->where('code', $validated['plan'])->firstOrFail();
 
         $existing = $this->planGate->subscriptionFor($tenant);
 
         try {
             // An existing subscriber is *changing* plan, not starting one:
             // upgrades are prorated to the unused part of the period, and
-            // downgrades are scheduled for period end.
+            // downgrades switch immediately if idle, or hold safely if workloads in flight.
             $invoice = $existing === null
-                ? $this->billing->invoiceForPlan($tenant, $plan)
-                : $this->billing->changePlan($tenant, $plan);
+                ? $this->billing->invoiceForPlan($tenant, $plan, $interval)
+                : $this->billing->changePlan($tenant, $plan, $interval, force: $force);
         } catch (RuntimeException $e) {
             return back()->withErrors($e->getMessage());
         }
@@ -77,6 +99,18 @@ class BillingController extends Controller
         $refreshed = $this->planGate->subscriptionFor($tenant);
 
         if ($refreshed?->pending_plan_id === $plan->id) {
+            if ($refreshed->hasInFlightHold()) {
+                $reasons = $refreshed->pending_plan_reasons ?? [];
+                $firstReason = ! empty($reasons) ? $reasons[0] : 'ongoing workload';
+
+                return redirect()->route('billing.index')->with('warning', sprintf(
+                    'Safe completion hold placed: You have active workloads (%s). Your switch to %s is queued and will switch safely once active sends complete (or at %s). You can force immediate switch below if needed.',
+                    $firstReason,
+                    $plan->name,
+                    $refreshed->pending_plan_expires_at?->diffForHumans() ?? 'soon',
+                ));
+            }
+
             return redirect()->route('billing.index')->with('success', sprintf(
                 'You will move to %s on %s. Nothing changes before then — you keep everything you have already paid for.',
                 $plan->name,
@@ -167,9 +201,38 @@ class BillingController extends Controller
             return back()->withErrors('There is no scheduled plan change to undo.');
         }
 
-        $subscription->forceFill(['pending_plan_id' => null])->save();
+        $subscription->forceFill([
+            'pending_plan_id' => null,
+            'pending_plan_expires_at' => null,
+            'pending_plan_reasons' => null,
+        ])->save();
 
         return back()->with('success', 'Scheduled change cancelled — you stay on your current plan.');
+    }
+
+    /**
+     * Force immediate switch of a held pending plan change, overriding in-flight safe protection.
+     */
+    public function forceDowngrade(): RedirectResponse
+    {
+        $this->authorizeBilling();
+
+        $tenant = $this->tenant();
+        $subscription = $this->planGate->subscriptionFor($tenant);
+
+        if ($subscription?->pending_plan_id === null) {
+            return back()->withErrors('There is no pending plan change to apply.');
+        }
+
+        $targetPlan = Plan::query()->find($subscription->pending_plan_id);
+        if ($targetPlan === null) {
+            return back()->withErrors('The target plan could not be found.');
+        }
+
+        $this->billing->activate($tenant, $targetPlan, $subscription->currency, $subscription->gateway, interval: $subscription->interval ?? 'monthly');
+
+        return redirect()->route('billing.index')
+            ->with('success', "Plan switch applied immediately. You are now on the {$targetPlan->name} plan.");
     }
 
     /** Forget the stored card. Renewals then fall back to an emailed invoice. */
@@ -193,6 +256,49 @@ class BillingController extends Controller
         ])->save();
 
         return back()->with('success', 'Payment method removed. We will email you an invoice before each renewal.');
+    }
+
+    /**
+     * Toggle a workspace add-on (e.g. AI Deliverability Copilot, BYOK).
+     */
+    public function toggleAddon(Request $request): RedirectResponse
+    {
+        $this->authorizeBilling();
+        $tenant = $this->tenant();
+
+        $validated = $request->validate([
+            'addon' => ['required', 'string', 'in:ai_deliverability,ai_byok'],
+            'active' => ['required', 'boolean'],
+        ]);
+
+        $settings = $tenant->settings ?? [];
+        $addons = $settings['addons'] ?? [];
+
+        $addonKey = $validated['addon'];
+        $isActive = (bool) $validated['active'];
+
+        $subscription = $this->planGate->subscriptionFor($tenant);
+        if ($isActive && ($subscription === null || ! $subscription->isUsable())) {
+            return back()->withErrors('An active workspace subscription is required to activate add-ons.');
+        }
+
+        $addons[$addonKey] = [
+            'active' => $isActive,
+            'updated_at' => now()->toIso8601String(),
+        ];
+        $settings['addons'] = $addons;
+
+        $tenant->forceFill(['settings' => $settings])->save();
+
+        $status = $isActive ? 'activated' : 'deactivated';
+
+        $names = [
+            'ai_deliverability' => 'AI Deliverability Copilot',
+            'ai_byok' => 'Bring Your Own Key (BYOK)',
+        ];
+        $label = $names[$addonKey] ?? 'Add-on';
+
+        return back()->with('success', "{$label} has been {$status}.");
     }
 
     /** Only owners and admins may commit the workspace to spending money. */

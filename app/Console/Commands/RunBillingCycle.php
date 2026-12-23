@@ -32,6 +32,7 @@ class RunBillingCycle extends Command
             'renewals invoiced' => $this->renew($billing, $dryRun),
             'charges retried' => $this->retry($billing, $dryRun),
             'accounts lapsed' => $this->lapse($billing, $dryRun),
+            'downgrades drained' => $this->drainInFlightDowngrades($billing, $dryRun),
         ];
 
         foreach ($report as $label => $count) {
@@ -243,5 +244,46 @@ class RunBillingCycle extends Command
         Log::info('Subscription cancellation applied; workspace moved to the free plan', [
             'tenant_id' => $subscription->tenant_id,
         ]);
+    }
+
+    /** Drain pending in-flight downgrades whose safe hold window expired or whose workloads finished. */
+    private function drainInFlightDowngrades(BillingService $billing, bool $dryRun): int
+    {
+        $count = 0;
+
+        Subscription::withoutGlobalScopes()
+            ->with(['plan', 'pendingPlan', 'tenant'])
+            ->whereNotNull('pending_plan_id')
+            ->whereNotNull('pending_plan_expires_at')
+            ->chunkById(100, function ($subscriptions) use ($billing, $dryRun, &$count): void {
+                foreach ($subscriptions as $subscription) {
+                    $tenant = $subscription->tenant;
+                    $targetPlan = $subscription->pendingPlan;
+
+                    if ($tenant === null || $targetPlan === null) {
+                        continue;
+                    }
+
+                    $hasExpired = $subscription->pending_plan_expires_at !== null && $subscription->pending_plan_expires_at->isPast();
+                    $inFlight = $billing->detectInFlightWorkload($tenant, $targetPlan);
+
+                    // Drain if hold time has expired OR active workload has finished
+                    if ($hasExpired || ! $inFlight['has_in_flight']) {
+                        $count++;
+
+                        if (! $dryRun) {
+                            $billing->activate(
+                                $tenant,
+                                $targetPlan,
+                                $subscription->currency,
+                                $subscription->gateway,
+                                interval: $subscription->interval ?? 'monthly',
+                            );
+                        }
+                    }
+                }
+            });
+
+        return $count;
     }
 }

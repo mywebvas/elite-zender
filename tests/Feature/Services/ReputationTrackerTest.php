@@ -125,33 +125,3 @@ describe('ReputationTracker', function () {
         expect($metrics['sample_size'])->toBe(0);
     });
 });
-
-/**
- * Helper function to calculate metrics without creating actual events.
- */
-function calculateMetrics(float $bounceRate, float $complaintRate, float $openRate): array
-{
-    $score = 100.0;
-
-    // Bounce rate penalty
-    $bounceRate = min($bounceRate, 0.10);
-    $bouncePenalty = ($bounceRate / 0.10) * 40.0;
-    $score -= $bouncePenalty;
-
-    // Complaint rate penalty
-    $complaintRate = min($complaintRate, 0.05);
-    $complaintPenalty = ($complaintRate / 0.05) * 30.0;
-    $score -= $complaintPenalty;
-
-    // Open rate bonus
-    $openRate = min($openRate, 0.50);
-    $openBonus = ($openRate / 0.50) * 20.0;
-    $score += $openBonus;
-
-    return [
-        'bounce_rate' => $bounceRate,
-        'complaint_rate' => $complaintRate,
-        'open_rate' => $openRate,
-        'reputation_score' => max(0.0, min(100.0, $score)),
-    ];
-}

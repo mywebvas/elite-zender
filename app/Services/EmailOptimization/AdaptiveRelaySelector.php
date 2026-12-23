@@ -277,18 +277,16 @@ final class AdaptiveRelaySelector
     {
         $cacheKey = self::CACHE_KEY_REPUTATION . ':' . $relay->getKey();
 
-        Cache::put($cacheKey, function ($current) use ($provider, $successRate) {
-            $reputations = $current ?? [];
+        $reputations = Cache::get($cacheKey, []);
 
-            // Update reputation using exponential moving average
-            $alpha = 0.3; // Weight for new data
-            $currentScore = $reputations[$provider] ?? 70.0;
-            $newScore = ($alpha * $successRate) + ((1 - $alpha) * $currentScore);
+        // Update reputation using exponential moving average
+        $alpha = 0.3; // Weight for new data
+        $currentScore = $reputations[$provider] ?? 70.0;
+        $newScore = ($alpha * $successRate) + ((1 - $alpha) * $currentScore);
 
-            $reputations[$provider] = max(0.0, min(100.0, $newScore));
+        $reputations[$provider] = max(0.0, min(100.0, $newScore));
 
-            return $reputations;
-        }, self::CACHE_TTL);
+        Cache::put($cacheKey, $reputations, self::CACHE_TTL);
 
         Log::info('AdaptiveRelaySelector: updated reputation score', [
             'relay_id' => $relay->getKey(),

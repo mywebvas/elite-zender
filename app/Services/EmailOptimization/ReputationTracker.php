@@ -135,26 +135,24 @@ final class ReputationTracker
     {
         $cacheKey = self::CACHE_KEY_METRICS . ':' . $relay->getKey();
 
-        Cache::put($cacheKey, function ($current) use ($metrics) {
-            $current = $current ?? [
-                'bounce_rate' => 0.0,
-                'complaint_rate' => 0.0,
-                'open_rate' => 0.0,
-                'reputation_score' => 100.0,
-                'sample_size' => 0,
-            ];
+        $current = Cache::get($cacheKey, [
+            'bounce_rate' => 0.0,
+            'complaint_rate' => 0.0,
+            'open_rate' => 0.0,
+            'reputation_score' => 100.0,
+            'sample_size' => 0,
+        ]);
 
-            // Use exponential moving average to smooth out fluctuations
-            $alpha = 0.3; // Weight for new data
+        // Use exponential moving average to smooth out fluctuations
+        $alpha = 0.3; // Weight for new data
 
-            $current['bounce_rate'] = ($alpha * $metrics['bounce_rate']) + ((1 - $alpha) * $current['bounce_rate']);
-            $current['complaint_rate'] = ($alpha * $metrics['complaint_rate']) + ((1 - $alpha) * $current['complaint_rate']);
-            $current['open_rate'] = ($alpha * $metrics['open_rate']) + ((1 - $alpha) * $current['open_rate']);
-            $current['reputation_score'] = ($alpha * $metrics['reputation_score']) + ((1 - $alpha) * $current['reputation_score']);
-            $current['sample_size'] = ($current['sample_size'] ?? 0) + 1;
+        $current['bounce_rate'] = ($alpha * $metrics['bounce_rate']) + ((1 - $alpha) * $current['bounce_rate']);
+        $current['complaint_rate'] = ($alpha * $metrics['complaint_rate']) + ((1 - $alpha) * $current['complaint_rate']);
+        $current['open_rate'] = ($alpha * $metrics['open_rate']) + ((1 - $alpha) * $current['open_rate']);
+        $current['reputation_score'] = ($alpha * $metrics['reputation_score']) + ((1 - $alpha) * $current['reputation_score']);
+        $current['sample_size'] = ($current['sample_size'] ?? 0) + 1;
 
-            return $current;
-        }, 86400); // Cache for 24 hours
+        Cache::put($cacheKey, $current, 86400); // Cache for 24 hours
     }
 
     /**
